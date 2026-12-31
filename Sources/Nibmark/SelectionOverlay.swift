@@ -164,7 +164,7 @@ final class AreaSelectionView: OverlayView {
             imageSize: CGSize(width: capture.image.width, height: capture.image.height)
         )
         guard let image = capture.image.cropping(to: crop) else { return }
-        onSelect?(Capture(image: image, scale: capture.scale))
+        onSelect?(capture.replacingImage(image))
     }
 }
 

@@ -44,6 +44,24 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertNil(recorded[0])
     }
 
+    func testFileNamePresetsAndTokens() {
+        let store = SettingsStore(defaults: defaults)
+        let hotKeys = HotKeyCenter()
+        defer { hotKeys.unregisterAll() }
+        let controller = SettingsWindowController(store: store, hotKeys: hotKeys) { _ in }
+        XCTAssertEqual(controller.presets.indexOfSelectedItem, 0)
+
+        controller.presets.selectItem(at: 2)
+        controller.choosePreset()
+        XCTAssertEqual(store.fileNameTemplate, "image")
+        XCTAssertEqual(controller.template.stringValue, "image")
+        XCTAssertTrue(controller.preview.stringValue.contains("image.png"))
+
+        controller.insertToken(NSButton(title: FileNaming.dateToken, target: nil, action: nil))
+        XCTAssertEqual(store.fileNameTemplate, "image{日付}")
+        XCTAssertEqual(controller.presets.titleOfSelectedItem, "カスタム")
+    }
+
     func testRejectedShortcutsAreNotStored() {
         let store = SettingsStore(defaults: defaults)
         let hotKeys = HotKeyCenter()

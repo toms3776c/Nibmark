@@ -73,7 +73,7 @@ public final class AnnotationRenderer {
         else { return nil }
         draw(annotations, in: context)
         guard let image = context.makeImage() else { return nil }
-        return Capture(image: image, scale: capture.scale)
+        return capture.replacingImage(image)
     }
 
     private static func bitmap(width: Int, height: Int, space: CGColorSpace?) -> CGContext? {

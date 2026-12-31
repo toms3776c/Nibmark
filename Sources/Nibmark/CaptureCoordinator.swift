@@ -20,11 +20,15 @@ final class CaptureCoordinator {
         // A notice left over from the last reading would be in the way.
         toasts.hide()
         let screen = NSScreen.underMouse
+        // For the file name. A window capture uses the window's own app instead.
+        let appName = NSWorkspace.shared.frontmostApplication?.localizedName
         Task { [self] in
             do {
                 switch mode {
                 case .area:
                     try await startAreaSelection { [weak self] selected, screen in
+                        var selected = selected
+                        selected.appName = appName
                         self?.thumbnails.show(selected, on: screen)
                     }
                 case .text:
@@ -32,7 +36,7 @@ final class CaptureCoordinator {
                         self?.copyText(in: selected, on: screen)
                     }
                 case .window: try await startWindowSelection()
-                case .fullScreen: try await captureFullScreen(screen)
+                case .fullScreen: try await captureFullScreen(screen, appName: appName)
                 }
             } catch {
                 finish()
@@ -41,10 +45,11 @@ final class CaptureCoordinator {
         }
     }
 
-    private func captureFullScreen(_ screen: NSScreen?) async throws {
+    private func captureFullScreen(_ screen: NSScreen?, appName: String?) async throws {
         guard let screen, let displayID = screen.displayID else { throw CaptureError.displayNotFound }
         let content = try await ScreenCapturer.shareableContent()
-        let capture = try await ScreenCapturer.capture(displayID: displayID, content: content)
+        var capture = try await ScreenCapturer.capture(displayID: displayID, content: content)
+        capture.appName = appName
         finish()
         thumbnails.show(capture, on: screen)
     }
@@ -116,7 +121,8 @@ final class CaptureCoordinator {
                 self.dismissOverlays()
                 Task {
                     do {
-                        let capture = try await ScreenCapturer.capture(window: window)
+                        var capture = try await ScreenCapturer.capture(window: window)
+                        capture.appName = window.owningApplication?.applicationName
                         self.finish()
                         self.thumbnails.show(capture, on: screen)
                     } catch {

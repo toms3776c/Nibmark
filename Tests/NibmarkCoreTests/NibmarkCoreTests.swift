@@ -40,15 +40,40 @@ final class GeometryTests: XCTestCase {
 }
 
 final class FileNamingTests: XCTestCase {
-    func testBaseName() {
-        let name = FileNaming.baseName(for: Date(timeIntervalSince1970: 0), timeZone: TimeZone(identifier: "UTC")!)
-        XCTAssertEqual(name, "Nibmark 1970-01-01 00.00.00")
+    private func name(_ template: String, app: String?) -> String {
+        FileNaming.baseName(
+            template: template,
+            date: Date(timeIntervalSince1970: 0),
+            appName: app,
+            timeZone: TimeZone(identifier: "UTC")!
+        )
+    }
+
+    func testDefaultTemplate() {
+        XCTAssertEqual(name(FileNaming.defaultTemplate, app: "Safari"), "1970-01-01_00-00-00_Safari")
+        XCTAssertEqual(name(FileNaming.defaultTemplate, app: "Google Chrome"), "1970-01-01_00-00-00_Google-Chrome")
+    }
+
+    func testMissingAppNameLeavesNoSeparator() {
+        XCTAssertEqual(name(FileNaming.defaultTemplate, app: nil), "1970-01-01_00-00-00")
+        XCTAssertEqual(name("{アプリ名}_{日付}", app: nil), "1970-01-01")
+        XCTAssertEqual(name("{日付}-{アプリ名}-{時刻}", app: ""), "1970-01-01-00-00-00")
+    }
+
+    func testFixedTextAndUnsafeCharacters() {
+        XCTAssertEqual(name("image", app: "Safari"), "image")
+        XCTAssertEqual(name("image.PNG", app: nil), "image")
+        XCTAssertEqual(name("a/b:c", app: nil), "a-b-c")
+        XCTAssertEqual(name("..hidden", app: nil), "hidden")
+        XCTAssertEqual(name("{アプリ名}", app: "{日付}"), "{日付}")
+        XCTAssertEqual(name("{アプリ名}", app: nil), "1970-01-01_00-00-00")
+        XCTAssertLessThanOrEqual(name(String(repeating: "あ", count: 100), app: nil).utf8.count, 200)
     }
 
     func testAvailableURLSkipsExistingFiles() {
         let directory = URL(fileURLWithPath: "/tmp/shots")
-        let taken: Set<String> = ["a.png", "a (2).png"]
+        let taken: Set<String> = ["a.png", "a-2.png"]
         let url = FileNaming.availableURL(in: directory, baseName: "a") { taken.contains($0.lastPathComponent) }
-        XCTAssertEqual(url.lastPathComponent, "a (3).png")
+        XCTAssertEqual(url.lastPathComponent, "a-3.png")
     }
 }

@@ -4,6 +4,7 @@ import Foundation
 public struct SettingsStore {
     private let defaults: UserDefaults
     private static let saveDirectoryKey = "saveDirectory"
+    private static let fileNameTemplateKey = "fileNameTemplate"
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -68,8 +69,22 @@ public struct SettingsStore {
         )
     }
 
+    public var fileNameTemplate: String {
+        defaults.string(forKey: Self.fileNameTemplateKey) ?? FileNaming.defaultTemplate
+    }
+
+    /// A blank template goes back to the default.
+    public func setFileNameTemplate(_ template: String) {
+        if template.trimmingCharacters(in: .whitespaces).isEmpty {
+            defaults.removeObject(forKey: Self.fileNameTemplateKey)
+        } else {
+            defaults.set(template, forKey: Self.fileNameTemplateKey)
+        }
+    }
+
     public func reset() {
         CaptureMode.allCases.forEach { defaults.removeObject(forKey: Self.key($0)) }
         setSaveDirectory(nil)
+        defaults.removeObject(forKey: Self.fileNameTemplateKey)
     }
 }

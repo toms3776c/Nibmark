@@ -1,9 +1,10 @@
 import AppKit
 import NibmarkCore
 
-/// The settings window: one shortcut per capture and the folder to save into.
+/// The settings window: one shortcut per capture, the folder to save into and
+/// how saved files are named.
 @MainActor
-public final class SettingsWindowController: NSWindowController, NSWindowDelegate {
+public final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
     private let store: SettingsStore
     private let hotKeys: HotKeyCenter
     /// Called after a change, with the modes whose shortcut is not working.
@@ -11,6 +12,9 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     private var recorders: [CaptureMode: ShortcutRecorder] = [:]
     let message = NSTextField(wrappingLabelWithString: "")
     private let folder = NSTextField(labelWithString: "")
+    let presets = NSPopUpButton()
+    let template = NSTextField(string: "")
+    let preview = NSTextField(labelWithString: "")
 
     public init(store: SettingsStore, hotKeys: HotKeyCenter, onChange: @escaping ([CaptureMode]) -> Void) {
         self.store = store
@@ -70,10 +74,30 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         let choose = NSButton(title: "変更…", target: self, action: #selector(chooseFolder))
         let folderRow = NSStackView(views: [NSTextField(labelWithString: "保存先"), folder, choose])
 
+        presets.addItems(withTitles: FileNamePreset.allCases.map(\.title) + ["カスタム"])
+        presets.target = self
+        presets.action = #selector(choosePreset)
+        let presetRow = NSStackView(views: [NSTextField(labelWithString: "ファイル名"), presets])
+
+        template.delegate = self
+        template.placeholderString = FileNaming.defaultTemplate
+        let tokens: [NSView] = [FileNaming.dateToken, FileNaming.timeToken, FileNaming.appToken].map { token in
+            let button = NSButton(title: token, target: self, action: #selector(insertToken))
+            button.controlSize = .small
+            button.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            return button
+        }
+        let tokenRow = NSStackView(views: [NSTextField(labelWithString: "追加")] + tokens)
+
+        preview.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        preview.textColor = .secondaryLabelColor
+        preview.lineBreakMode = .byTruncatingMiddle
+        preview.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
         let reset = NSButton(title: "初期設定に戻す", target: self, action: #selector(resetAll))
         message.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
 
-        let stack = NSStackView(views: [grid, message, folderRow, reset])
+        let stack = NSStackView(views: [grid, message, folderRow, presetRow, template, tokenRow, preview, reset])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 16
@@ -90,6 +114,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             content.widthAnchor.constraint(equalToConstant: 420),
             message.widthAnchor.constraint(equalToConstant: 380),
             folderRow.widthAnchor.constraint(equalToConstant: 380),
+            template.widthAnchor.constraint(equalToConstant: 380),
+            preview.widthAnchor.constraint(equalToConstant: 380),
         ])
         window.contentView = content
         window.setContentSize(content.fittingSize)
@@ -131,6 +157,58 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         folder.stringValue = store.customSaveDirectory.map { ($0.path as NSString).abbreviatingWithTildeInPath }
             ?? "デスクトップ"
         folder.toolTip = store.customSaveDirectory?.path
+        template.stringValue = store.fileNameTemplate
+        showFileName()
+    }
+
+    /// Selects the preset matching the stored template and shows an example.
+    private func showFileName() {
+        let current = store.fileNameTemplate
+        let index = FileNamePreset.allCases.firstIndex { $0.template == current }
+        presets.selectItem(at: index ?? FileNamePreset.allCases.count)
+        let example = FileNaming.baseName(template: current, date: Date(), appName: "Safari")
+        preview.stringValue = "例: \(example).png(同じ名前があれば -2、-3 を付けます)"
+        preview.toolTip = preview.stringValue
+    }
+
+    @objc func choosePreset() {
+        stopRecording()
+        let index = presets.indexOfSelectedItem
+        guard FileNamePreset.allCases.indices.contains(index) else {
+            // Custom: leave the current template to be edited.
+            window?.makeFirstResponder(template)
+            return
+        }
+        // End any editing first, so the field takes the new value.
+        window?.makeFirstResponder(nil)
+        store.setFileNameTemplate(FileNamePreset.allCases[index].template)
+        template.stringValue = store.fileNameTemplate
+        showFileName()
+    }
+
+    /// Puts the token where the cursor is, or at the end.
+    @objc func insertToken(_ sender: NSButton) {
+        stopRecording()
+        if let editor = template.currentEditor() as? NSTextView {
+            editor.insertText(sender.title, replacementRange: editor.selectedRange())
+        } else {
+            template.stringValue += sender.title
+        }
+        saveTemplate()
+    }
+
+    private func saveTemplate() {
+        store.setFileNameTemplate(template.stringValue)
+        showFileName()
+    }
+
+    public func controlTextDidChange(_ notification: Notification) {
+        saveTemplate()
+    }
+
+    // A field left blank shows the default that is actually in use.
+    public func controlTextDidEndEditing(_ notification: Notification) {
+        template.stringValue = store.fileNameTemplate
     }
 
     private func showProblem(_ text: String) {

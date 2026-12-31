@@ -29,13 +29,17 @@ public enum CaptureExporter {
         return pasteboard.setString(text, forType: .string)
     }
 
-    /// Saves into the folder chosen in the settings.
+    /// Saves into the folder, and under the name, chosen in the settings.
     @discardableResult
     public static func save(_ capture: Capture, settings: SettingsStore = SettingsStore()) throws -> URL {
-        try save(capture, in: settings.saveDirectory())
+        try save(capture, in: settings.saveDirectory(), template: settings.fileNameTemplate)
     }
 
-    static func save(_ capture: Capture, in directory: URL) throws -> URL {
+    static func save(
+        _ capture: Capture,
+        in directory: URL,
+        template: String = FileNaming.defaultTemplate
+    ) throws -> URL {
         // A missing folder is reported rather than recreated: it may be on a
         // drive that is not connected.
         var isDirectory: ObjCBool = false
@@ -43,7 +47,8 @@ public enum CaptureExporter {
               isDirectory.boolValue
         else { throw ExportError.folderMissing(directory) }
         guard let data = capture.pngData else { throw ExportError.encodingFailed }
-        let url = FileNaming.availableURL(in: directory, baseName: FileNaming.baseName(for: Date())) {
+        let name = FileNaming.baseName(template: template, date: capture.date, appName: capture.appName)
+        let url = FileNaming.availableURL(in: directory, baseName: name) {
             FileManager.default.fileExists(atPath: $0.path)
         }
         try data.write(to: url, options: .withoutOverwriting)
