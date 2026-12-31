@@ -65,6 +65,12 @@ public enum FileNaming {
         return result
     }
 
+    /// A template without any token names every capture the same, so saving
+    /// replaces the file.
+    public static func isFixedName(_ template: String) -> Bool {
+        ![dateToken, timeToken, appToken].contains { template.contains($0) }
+    }
+
     /// A URL in `directory` that does not overwrite an existing file.
     public static func availableURL(
         in directory: URL,

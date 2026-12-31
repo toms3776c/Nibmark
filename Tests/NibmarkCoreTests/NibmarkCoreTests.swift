@@ -70,6 +70,12 @@ final class FileNamingTests: XCTestCase {
         XCTAssertLessThanOrEqual(name(String(repeating: "あ", count: 100), app: nil).utf8.count, 200)
     }
 
+    func testOnlyTemplatesWithoutTokensAreFixed() {
+        XCTAssertTrue(FileNaming.isFixedName("image"))
+        XCTAssertFalse(FileNaming.isFixedName(FileNaming.defaultTemplate))
+        XCTAssertFalse(FileNaming.isFixedName("image_{アプリ名}"))
+    }
+
     func testAvailableURLSkipsExistingFiles() {
         let directory = URL(fileURLWithPath: "/tmp/shots")
         let taken: Set<String> = ["a.png", "a-2.png"]

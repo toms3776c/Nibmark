@@ -56,6 +56,7 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertEqual(store.fileNameTemplate, "image")
         XCTAssertEqual(controller.template.stringValue, "image")
         XCTAssertTrue(controller.preview.stringValue.contains("image.png"))
+        XCTAssertTrue(controller.preview.stringValue.contains("上書き"))
 
         controller.insertToken(NSButton(title: FileNaming.dateToken, target: nil, action: nil))
         XCTAssertEqual(store.fileNameTemplate, "image{日付}")

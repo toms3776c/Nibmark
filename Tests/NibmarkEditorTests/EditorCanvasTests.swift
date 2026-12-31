@@ -158,4 +158,21 @@ final class EditorCanvasTests: XCTestCase {
         XCTAssertEqual(saved.pixelsWide, 800)
         XCTAssertEqual(saved.pixelsHigh, 600)
     }
+
+    func testFixedNameIsOverwrittenAndOtherNamesAreNumbered() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let old = directory.appendingPathComponent("image.png")
+        try Data("old".utf8).write(to: old)
+        let url = try CaptureExporter.save(makeCapture(), in: directory, template: "image")
+        XCTAssertEqual(url.lastPathComponent, "image.png")
+        XCTAssertNotNil(NSBitmapImageRep(data: try Data(contentsOf: old)))
+
+        let capture = makeCapture()
+        let first = try CaptureExporter.save(capture, in: directory, template: "{日付}")
+        let second = try CaptureExporter.save(capture, in: directory, template: "{日付}")
+        XCTAssertNotEqual(first, second)
+    }
 }

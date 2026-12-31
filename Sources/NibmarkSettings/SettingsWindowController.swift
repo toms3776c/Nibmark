@@ -167,7 +167,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         let index = FileNamePreset.allCases.firstIndex { $0.template == current }
         presets.selectItem(at: index ?? FileNamePreset.allCases.count)
         let example = FileNaming.baseName(template: current, date: Date(), appName: "Safari")
-        preview.stringValue = "例: \(example).png(同じ名前があれば -2、-3 を付けます)"
+        let onDuplicate = FileNaming.isFixedName(current) ? "上書きします" : "-2、-3 を付けます"
+        preview.stringValue = "例: \(example).png(同じ名前があれば\(onDuplicate))"
         preview.toolTip = preview.stringValue
     }
 

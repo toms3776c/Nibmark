@@ -48,10 +48,17 @@ public enum CaptureExporter {
         else { throw ExportError.folderMissing(directory) }
         guard let data = capture.pngData else { throw ExportError.encodingFailed }
         let name = FileNaming.baseName(template: template, date: capture.date, appName: capture.appName)
-        let url = FileNaming.availableURL(in: directory, baseName: name) {
-            FileManager.default.fileExists(atPath: $0.path)
+        let url: URL
+        if FileNaming.isFixedName(template) {
+            // Atomic, so a failed write leaves the old file as it was.
+            url = directory.appendingPathComponent("\(name).png")
+            try data.write(to: url, options: .atomic)
+        } else {
+            url = FileNaming.availableURL(in: directory, baseName: name) {
+                FileManager.default.fileExists(atPath: $0.path)
+            }
+            try data.write(to: url, options: .withoutOverwriting)
         }
-        try data.write(to: url, options: .withoutOverwriting)
         return url
     }
 }
