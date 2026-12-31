@@ -58,7 +58,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         let size = capture.pointSize
         let content = NSSize(
-            width: min(max(size.width, 920), visible.width * 0.9),
+            width: min(max(size.width, 1000), visible.width * 0.9),
             height: min(max(size.height, 320), visible.height * 0.85) + Self.toolbarHeight
         )
         let window = NSWindow(
@@ -69,7 +69,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         )
         window.title = "Nibmark 注釈"
         window.isReleasedWhenClosed = false
-        window.contentMinSize = NSSize(width: 920, height: 320)
+        window.contentMinSize = NSSize(width: 1000, height: 320)
         window.setFrameOrigin(NSPoint(
             x: visible.midX - window.frame.width / 2,
             y: visible.midY - window.frame.height / 2
@@ -86,8 +86,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     var hasUnsavedEdits: Bool {
         let current = canvas.history.annotations
-        let typing = !(canvas.textField?.stringValue.isEmpty ?? true)
-        return typing || (!current.isEmpty && current != exported)
+        return canvas.hasPendingText || (!current.isEmpty && current != exported)
     }
 
     private func buildContent(in window: NSWindow, size: NSSize) {
@@ -117,6 +116,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         canvas.autoresizingMask = [.width, .height]
         canvas.onChange = { [weak self] in self?.update() }
         canvas.onToolKey = { [weak self] tool in self?.tools.selectedSegment = tool.rawValue }
+        canvas.onColorPicked = { [weak self] color in self?.colors.selectedSegment = color.rawValue }
         canvas.onCopy = { [weak self] in self?.copyImage() }
         canvas.onSave = { [weak self] in self?.saveToDesktop() }
 
@@ -153,7 +153,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func colorChanged() {
         guard let color = AnnotationColor(rawValue: colors.selectedSegment) else { return }
-        canvas.color = color
+        canvas.applyColor(color)
     }
 
     /// The image as shown, including text still being typed.

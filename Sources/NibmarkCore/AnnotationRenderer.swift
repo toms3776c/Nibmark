@@ -154,17 +154,32 @@ public final class AnnotationRenderer {
         return pixelatedImage
     }
 
-    private func drawText(_ string: String, at topLeft: CGPoint, color: AnnotationColor, in context: CGContext) {
-        let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, fontSize, "ja" as CFString)
-            ?? CTFontCreateWithName("Helvetica-Bold" as CFString, fontSize, nil)
-        let baseline = CGPoint(x: topLeft.x, y: topLeft.y - CTFontGetAscent(font))
+    /// The area covered by a line of text whose top left is `topLeft`.
+    public func textBounds(_ string: String, topLeft: CGPoint) -> CGRect {
+        var ascent: CGFloat = 0
+        var descent: CGFloat = 0
+        let width = CTLineGetTypographicBounds(makeLine(string), &ascent, &descent, nil)
+        return CGRect(x: topLeft.x, y: topLeft.y - ascent - descent, width: width, height: ascent + descent)
+    }
 
-        func line(_ attributes: [CFString: Any]) -> CTLine {
-            var all = attributes
-            all[kCTFontAttributeName] = font
-            let text = CFAttributedStringCreate(nil, string as CFString, all as CFDictionary)!
-            return CTLineCreateWithAttributedString(text)
-        }
+    private var font: CTFont {
+        CTFontCreateUIFontForLanguage(.emphasizedSystem, fontSize, "ja" as CFString)
+            ?? CTFontCreateWithName("Helvetica-Bold" as CFString, fontSize, nil)
+    }
+
+    /// A line that takes its color from the context it is drawn into.
+    private func makeLine(_ string: String) -> CTLine {
+        let attributes: [CFString: Any] = [
+            kCTFontAttributeName: font,
+            kCTForegroundColorFromContextAttributeName: true,
+        ]
+        let text = CFAttributedStringCreate(nil, string as CFString, attributes as CFDictionary)!
+        return CTLineCreateWithAttributedString(text)
+    }
+
+    private func drawText(_ string: String, at topLeft: CGPoint, color: AnnotationColor, in context: CGContext) {
+        let baseline = CGPoint(x: topLeft.x, y: topLeft.y - CTFontGetAscent(font))
+        let line = makeLine(string)
 
         context.textMatrix = .identity
         // The outline is stroked first and the letters filled over its inner half.
@@ -173,11 +188,11 @@ public final class AnnotationRenderer {
         context.setStrokeColor(color.outlineColor)
         context.setTextDrawingMode(.stroke)
         context.textPosition = baseline
-        CTLineDraw(line([kCTForegroundColorFromContextAttributeName: true]), context)
+        CTLineDraw(line, context)
 
         context.setFillColor(color.cgColor)
         context.setTextDrawingMode(.fill)
         context.textPosition = baseline
-        CTLineDraw(line([kCTForegroundColorFromContextAttributeName: true]), context)
+        CTLineDraw(line, context)
     }
 }
