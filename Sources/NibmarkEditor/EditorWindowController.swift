@@ -101,7 +101,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         redoButton.target = canvas
         redoButton.action = #selector(EditorCanvasView.redo(_:))
         let copy = NSButton(title: "コピー", target: self, action: #selector(copyImage))
-        let save = NSButton(title: "保存", target: self, action: #selector(saveToDesktop))
+        let save = NSButton(title: "保存", target: self, action: #selector(saveImage))
         status.textColor = .secondaryLabelColor
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -118,7 +118,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         canvas.onToolKey = { [weak self] tool in self?.tools.selectedSegment = tool.rawValue }
         canvas.onColorPicked = { [weak self] color in self?.colors.selectedSegment = color.rawValue }
         canvas.onCopy = { [weak self] in self?.copyImage() }
-        canvas.onSave = { [weak self] in self?.saveToDesktop() }
+        canvas.onSave = { [weak self] in self?.saveImage() }
 
         let content = NSView(frame: NSRect(origin: .zero, size: size))
         content.addSubview(canvas)
@@ -167,10 +167,10 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         markExported("コピーしました")
     }
 
-    @objc private func saveToDesktop() {
+    @objc private func saveImage() {
         do {
             guard let capture = renderedCapture() else { throw ExportError.encodingFailed }
-            let url = try CaptureExporter.saveToDesktop(capture)
+            let url = try CaptureExporter.save(capture)
             markExported("保存しました: \(url.lastPathComponent)")
         } catch {
             NSAlert(error: error).runModal()
