@@ -19,6 +19,12 @@ public struct Annotation: Equatable {
         self.shape = shape
         self.color = color
     }
+
+    /// Mosaics show the image itself, so their color means nothing.
+    public var isColored: Bool {
+        if case .mosaic = shape { return false }
+        return true
+    }
 }
 
 public enum AnnotationColor: Int, CaseIterable {
@@ -46,29 +52,47 @@ public enum AnnotationColor: Int, CaseIterable {
     }
 }
 
-/// The annotations on one image, with undo and redo.
+/// The annotations on one image, back to front, with undo and redo.
 public struct AnnotationHistory {
     public private(set) var annotations: [Annotation] = []
-    private var undone: [Annotation] = []
+    private var past: [[Annotation]] = []
+    private var future: [[Annotation]] = []
 
     public init() {}
 
-    public var canUndo: Bool { !annotations.isEmpty }
-    public var canRedo: Bool { !undone.isEmpty }
+    public var canUndo: Bool { !past.isEmpty }
+    public var canRedo: Bool { !future.isEmpty }
 
     public mutating func add(_ annotation: Annotation) {
-        annotations.append(annotation)
-        undone = []
+        change { $0.append(annotation) }
+    }
+
+    public mutating func replace(at index: Int, with annotation: Annotation) {
+        guard annotations.indices.contains(index), annotations[index] != annotation else { return }
+        change { $0[index] = annotation }
+    }
+
+    public mutating func remove(at index: Int) {
+        guard annotations.indices.contains(index) else { return }
+        change { $0.remove(at: index) }
     }
 
     public mutating func undo() {
-        guard let last = annotations.popLast() else { return }
-        undone.append(last)
+        guard let previous = past.popLast() else { return }
+        future.append(annotations)
+        annotations = previous
     }
 
     public mutating func redo() {
-        guard let next = undone.popLast() else { return }
-        annotations.append(next)
+        guard let next = future.popLast() else { return }
+        past.append(annotations)
+        annotations = next
+    }
+
+    private mutating func change(_ apply: (inout [Annotation]) -> Void) {
+        past.append(annotations)
+        future = []
+        apply(&annotations)
     }
 }
 

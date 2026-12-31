@@ -17,12 +17,14 @@ final class EditorCanvasTests: XCTestCase {
         return Capture(image: context.makeImage()!, scale: 2)
     }
 
-    private func drag(_ canvas: EditorCanvasView, from start: CGPoint, to end: CGPoint) throws {
+    private func drag(
+        _ canvas: EditorCanvasView, from start: CGPoint, to end: CGPoint, clickCount: Int = 1
+    ) throws {
         func event(_ type: NSEvent.EventType, _ point: CGPoint) throws -> NSEvent {
             try XCTUnwrap(NSEvent.mouseEvent(
                 with: type, location: canvas.convert(point, to: nil), modifierFlags: [], timestamp: 0,
                 windowNumber: canvas.window?.windowNumber ?? 0, context: nil,
-                eventNumber: 0, clickCount: 1, pressure: 1
+                eventNumber: 0, clickCount: clickCount, pressure: 1
             ))
         }
         canvas.mouseDown(with: try event(.leftMouseDown, start))
@@ -62,6 +64,80 @@ final class EditorCanvasTests: XCTestCase {
         canvas.undo(nil)
         canvas.undo(nil)
         XCTAssertFalse(editor.hasUnsavedEdits)
+    }
+
+    func testSelectedAnnotationsCanBeMovedReshapedRecoloredAndDeleted() throws {
+        let editor = EditorWindowController(capture: makeCapture(), screen: nil)
+        let canvas = editor.canvas
+        let frame = canvas.imageFrame
+        func inImage(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: frame.minX + x, y: frame.minY + y) }
+        func box() throws -> CGRect {
+            guard case let .box(rect) = try XCTUnwrap(canvas.history.annotations.first).shape else {
+                throw XCTSkip("not a box")
+            }
+            return rect
+        }
+
+        canvas.tool = .box
+        try drag(canvas, from: inImage(10, 20), to: inImage(110, 70))
+        canvas.tool = .select
+
+        try drag(canvas, from: inImage(10, 45), to: inImage(30, 55))
+        XCTAssertEqual(canvas.selection, 0)
+        XCTAssertEqual(try box().minX, 60, accuracy: 0.5)
+        XCTAssertEqual(try box().minY, 60, accuracy: 0.5)
+        XCTAssertEqual(try box().width, 200, accuracy: 0.5)
+
+        // The box now spans (30, 30) to (130, 80) in view points.
+        try drag(canvas, from: inImage(130, 80), to: inImage(180, 130))
+        XCTAssertEqual(try box().minX, 60, accuracy: 0.5)
+        XCTAssertEqual(try box().width, 300, accuracy: 0.5)
+        XCTAssertEqual(try box().height, 200, accuracy: 0.5)
+
+        canvas.applyColor(.green)
+        XCTAssertEqual(canvas.history.annotations.first?.color, .green)
+
+        canvas.deleteSelection()
+        XCTAssertTrue(canvas.history.annotations.isEmpty)
+        canvas.undo(nil)
+        XCTAssertEqual(canvas.history.annotations.count, 1)
+        XCTAssertNil(canvas.selection)
+
+        // Clicking empty space selects nothing and changes nothing.
+        try drag(canvas, from: inImage(350, 250), to: inImage(350, 250))
+        XCTAssertNil(canvas.selection)
+        XCTAssertEqual(try box().width, 300, accuracy: 0.5)
+    }
+
+    func testDoubleClickRetypesText() throws {
+        let editor = EditorWindowController(capture: makeCapture(), screen: nil)
+        let canvas = editor.canvas
+        let frame = canvas.imageFrame
+        let point = CGPoint(x: frame.minX + 100, y: frame.minY + 200)
+        func type(_ string: String) throws {
+            let field = try XCTUnwrap(canvas.textField)
+            field.stringValue = string
+            (field.currentEditor() as? NSTextView)?.string = string
+            canvas.commitText()
+        }
+
+        canvas.tool = .text
+        try drag(canvas, from: point, to: point)
+        try type("before")
+        canvas.tool = .select
+        let inside = CGPoint(x: point.x + 5, y: point.y - 8)
+        try drag(canvas, from: inside, to: inside, clickCount: 2)
+        XCTAssertEqual(canvas.textField?.stringValue, "before")
+        XCTAssertFalse(canvas.hasPendingText)
+        try type("after")
+        XCTAssertEqual(canvas.history.annotations.count, 1)
+        guard case let .text(string, _) = canvas.history.annotations[0].shape else { return XCTFail("not text") }
+        XCTAssertEqual(string, "after")
+
+        // Emptying the text removes the annotation.
+        try drag(canvas, from: inside, to: inside, clickCount: 2)
+        try type("")
+        XCTAssertTrue(canvas.history.annotations.isEmpty)
     }
 
     func testMenuHasTheEditorShortcuts() {

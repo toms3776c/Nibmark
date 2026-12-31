@@ -16,6 +16,18 @@ public enum Geometry {
         )
     }
 
+    /// How far `point` is from the line segment between `start` and `end`.
+    public static func distance(from point: CGPoint, toSegmentFrom start: CGPoint, to end: CGPoint) -> CGFloat {
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        let lengthSquared = dx * dx + dy * dy
+        var along: CGFloat = 0
+        if lengthSquared > 0 {
+            along = min(max(((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared, 0), 1)
+        }
+        return hypot(point.x - (start.x + along * dx), point.y - (start.y + along * dy))
+    }
+
     /// Converts a selection inside a view (points, bottom-left origin) to the
     /// pixel rectangle of an image that fills that view (top-left origin).
     public static func pixelCropRect(

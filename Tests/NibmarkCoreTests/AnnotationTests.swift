@@ -89,6 +89,53 @@ final class AnnotationHistoryTests: XCTestCase {
         XCTAssertFalse(history.canRedo)
     }
 
+    func testReplaceAndRemoveCanBeUndone() {
+        let box = Annotation(shape: .box(CGRect(x: 0, y: 0, width: 10, height: 10)), color: .red)
+        let moved = box.offsetBy(dx: 5, dy: 0)
+        var history = AnnotationHistory()
+        history.add(box)
+        history.replace(at: 0, with: moved)
+        history.remove(at: 0)
+        XCTAssertTrue(history.annotations.isEmpty)
+        history.undo()
+        XCTAssertEqual(history.annotations, [moved])
+        history.undo()
+        XCTAssertEqual(history.annotations, [box])
+        // Replacing with the same value is not a step.
+        history.replace(at: 0, with: box)
+        history.undo()
+        XCTAssertTrue(history.annotations.isEmpty)
+    }
+
+    func testHandlesReshapeAroundTheOppositeEnd() {
+        let box = Annotation(shape: .mosaic(CGRect(x: 10, y: 10, width: 20, height: 20)), color: .red)
+        XCTAssertEqual(
+            box.moving(.topRight, to: CGPoint(x: 0, y: 50)).shape,
+            .mosaic(CGRect(x: 0, y: 10, width: 10, height: 40))
+        )
+        let arrow = Annotation(shape: .arrow(from: .zero, to: CGPoint(x: 10, y: 0)), color: .red)
+        XCTAssertEqual(
+            arrow.moving(.arrowStart, to: CGPoint(x: 3, y: 4)).shape,
+            .arrow(from: CGPoint(x: 3, y: 4), to: CGPoint(x: 10, y: 0))
+        )
+    }
+
+    func testHitTestPrefersLinesThenBoxesThenMosaics() {
+        let renderer = AnnotationRenderer(capture: Capture(image: stripes(width: 200, height: 200), scale: 1))
+        let annotations = [
+            Annotation(shape: .arrow(from: CGPoint(x: 40, y: 100), to: CGPoint(x: 160, y: 100)), color: .red),
+            Annotation(shape: .box(CGRect(x: 20, y: 20, width: 160, height: 160)), color: .red),
+            Annotation(shape: .mosaic(CGRect(x: 0, y: 0, width: 200, height: 200)), color: .red),
+        ]
+        func hit(_ x: CGFloat, _ y: CGFloat) -> Int? {
+            renderer.hitTest(CGPoint(x: x, y: y), in: annotations, tolerance: 2)
+        }
+        XCTAssertEqual(hit(100, 101), 0)
+        XCTAssertEqual(hit(21, 60), 1)
+        XCTAssertEqual(hit(100, 60), 1)
+        XCTAssertEqual(hit(5, 5), 2)
+    }
+
     func testArrowPointsAtItsEnd() {
         let end = CGPoint(x: 100, y: 0)
         let outline = ArrowGeometry.outline(from: .zero, to: end, lineWidth: 4)
