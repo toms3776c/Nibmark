@@ -16,6 +16,11 @@ public enum CaptureExporter {
         return pasteboard.setData(data, forType: .png)
     }
 
+    public static func copy(text: String, to pasteboard: NSPasteboard = .general) -> Bool {
+        pasteboard.clearContents()
+        return pasteboard.setString(text, forType: .string)
+    }
+
     @discardableResult
     public static func saveToDesktop(_ capture: Capture) throws -> URL {
         let desktop = try FileManager.default.url(

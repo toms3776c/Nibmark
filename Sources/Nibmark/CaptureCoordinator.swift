@@ -1,11 +1,13 @@
 import AppKit
 import NibmarkCore
+import NibmarkEditor
 import ScreenCaptureKit
 
 /// Runs one capture from shortcut to thumbnail.
 @MainActor
 final class CaptureCoordinator {
     private let thumbnails = ThumbnailController()
+    private let toasts = ToastController()
     private var overlays: [OverlayPanel] = []
     private var isBusy = false
     private var didRequestAccess = false
@@ -15,11 +17,20 @@ final class CaptureCoordinator {
     func start(_ mode: CaptureMode) {
         guard !isBusy, ensureAccess() else { return }
         isBusy = true
+        // A notice left over from the last reading would be in the way.
+        toasts.hide()
         let screen = NSScreen.underMouse
         Task {
             do {
                 switch mode {
-                case .area: try await startAreaSelection()
+                case .area:
+                    try await startAreaSelection { [weak self] selected, screen in
+                        self?.thumbnails.show(selected, on: screen)
+                    }
+                case .text:
+                    try await startAreaSelection { [weak self] selected, screen in
+                        self?.copyText(in: selected, on: screen)
+                    }
                 case .window: try await startWindowSelection()
                 case .fullScreen: try await captureFullScreen(screen)
                 }
@@ -38,7 +49,7 @@ final class CaptureCoordinator {
         thumbnails.show(capture, on: screen)
     }
 
-    private func startAreaSelection() async throws {
+    private func startAreaSelection(then use: @escaping (Capture, NSScreen) -> Void) async throws {
         let content = try await ScreenCapturer.shareableContent()
         // Capture every screen before covering any of them.
         var frozen: [(NSScreen, Capture)] = []
@@ -53,10 +64,35 @@ final class CaptureCoordinator {
             view.onCancel = { [weak self] in self?.finish() }
             view.onSelect = { [weak self] selected in
                 self?.finish()
-                self?.thumbnails.show(selected, on: screen)
+                use(selected, screen)
             }
             return OverlayPanel(screen: screen, view: view)
         })
+    }
+
+    /// Puts the text found in `capture` on the clipboard. The clipboard is left
+    /// alone when there is none.
+    private func copyText(in capture: Capture, on screen: NSScreen) {
+        toasts.show("文字を読み取っています…", on: screen)
+        let image = capture.image
+        Task {
+            do {
+                let text = try await Task.detached(priority: .userInitiated) {
+                    try TextRecognizer.recognize(in: image)
+                }.value
+                if text.isEmpty {
+                    toasts.show("文字が見つかりませんでした", on: screen, for: 2.5)
+                } else if CaptureExporter.copy(text: text) {
+                    toasts.show("文字をコピーしました", detail: text, on: screen, for: 3)
+                } else {
+                    toasts.hide()
+                    NSSound.beep()
+                }
+            } catch {
+                toasts.hide()
+                show(error)
+            }
+        }
     }
 
     private func startWindowSelection() async throws {

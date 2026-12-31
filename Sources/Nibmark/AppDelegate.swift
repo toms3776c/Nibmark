@@ -31,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.image = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: "Nibmark")
 
         let menu = NSMenu()
-        for mode in [CaptureMode.area, .window, .fullScreen] {
+        for mode in [CaptureMode.area, .window, .fullScreen, .text] {
             let registered = !unavailable.contains(mode)
             let menuItem = NSMenuItem(
                 title: registered ? mode.title : "\(mode.title)(ショートカット登録失敗)",
