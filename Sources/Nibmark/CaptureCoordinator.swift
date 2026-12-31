@@ -20,7 +20,7 @@ final class CaptureCoordinator {
         // A notice left over from the last reading would be in the way.
         toasts.hide()
         let screen = NSScreen.underMouse
-        Task {
+        Task { [self] in
             do {
                 switch mode {
                 case .area:
