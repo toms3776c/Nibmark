@@ -6,7 +6,9 @@ let package = Package(
     platforms: [.macOS(.v14)],
     targets: [
         .target(name: "NibmarkCore"),
-        .executableTarget(name: "Nibmark", dependencies: ["NibmarkCore"]),
+        .target(name: "NibmarkEditor", dependencies: ["NibmarkCore"]),
+        .executableTarget(name: "Nibmark", dependencies: ["NibmarkCore", "NibmarkEditor"]),
         .testTarget(name: "NibmarkCoreTests", dependencies: ["NibmarkCore"]),
+        .testTarget(name: "NibmarkEditorTests", dependencies: ["NibmarkEditor", "NibmarkCore"]),
     ]
 )

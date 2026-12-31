@@ -1,22 +1,6 @@
 import AppKit
+import NibmarkCore
 import ScreenCaptureKit
-
-/// A captured image and the number of pixels per point it was taken at.
-struct Capture {
-    let image: CGImage
-    let scale: CGFloat
-
-    var pointSize: NSSize {
-        NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
-    }
-
-    var pngData: Data? {
-        let representation = NSBitmapImageRep(cgImage: image)
-        // Records the DPI, so Retina captures open at their on-screen size.
-        representation.size = pointSize
-        return representation.representation(using: .png, properties: [:])
-    }
-}
 
 extension NSScreen {
     var displayID: CGDirectDisplayID? {

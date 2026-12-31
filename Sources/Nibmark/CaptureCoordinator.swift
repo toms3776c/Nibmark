@@ -10,6 +10,8 @@ final class CaptureCoordinator {
     private var isBusy = false
     private var didRequestAccess = false
 
+    var hasUnsavedEdits: Bool { thumbnails.hasUnsavedEdits }
+
     func start(_ mode: CaptureMode) {
         guard !isBusy, ensureAccess() else { return }
         isBusy = true
