@@ -3,8 +3,16 @@ import NibmarkCore
 
 public enum ExportError: LocalizedError {
     case encodingFailed
+    case folderMissing(URL)
 
-    public var errorDescription: String? { "画像を書き出せませんでした。" }
+    public var errorDescription: String? {
+        switch self {
+        case .encodingFailed:
+            return "画像を書き出せませんでした。"
+        case .folderMissing(let url):
+            return "保存先のフォルダが見つかりません: \(url.path)\nメニューの「設定…」で保存先を選び直してください。"
+        }
+    }
 }
 
 /// Copying and saving, shared by the thumbnail and the editor.
@@ -21,18 +29,19 @@ public enum CaptureExporter {
         return pasteboard.setString(text, forType: .string)
     }
 
+    /// Saves into the folder chosen in the settings.
     @discardableResult
-    public static func saveToDesktop(_ capture: Capture) throws -> URL {
-        let desktop = try FileManager.default.url(
-            for: .desktopDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: false
-        )
-        return try save(capture, in: desktop)
+    public static func save(_ capture: Capture, settings: SettingsStore = SettingsStore()) throws -> URL {
+        try save(capture, in: settings.saveDirectory())
     }
 
     static func save(_ capture: Capture, in directory: URL) throws -> URL {
+        // A missing folder is reported rather than recreated: it may be on a
+        // drive that is not connected.
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory),
+              isDirectory.boolValue
+        else { throw ExportError.folderMissing(directory) }
         guard let data = capture.pngData else { throw ExportError.encodingFailed }
         let url = FileNaming.availableURL(in: directory, baseName: FileNaming.baseName(for: Date())) {
             FileManager.default.fileExists(atPath: $0.path)

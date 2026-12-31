@@ -1,17 +1,24 @@
 import AppKit
+import NibmarkCore
 import NibmarkEditor
+import NibmarkSettings
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let coordinator = CaptureCoordinator()
     private let hotKeys = HotKeyCenter()
+    private let settings = SettingsStore()
     private var statusItem: NSStatusItem?
+    private lazy var settingsWindow = SettingsWindowController(store: settings, hotKeys: hotKeys) { [weak self] failed in
+        self?.updateMenu(unavailable: failed)
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let failed = hotKeys.register { [weak self] mode in
+        hotKeys.start { [weak self] mode in
             self?.coordinator.start(mode)
         }
-        setUpStatusItem(unavailable: failed)
+        setUpStatusItem()
+        updateMenu(unavailable: hotKeys.register(settings.shortcuts))
         NSApp.mainMenu = EditorMenu.make()
     }
 
@@ -26,27 +33,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
     }
 
-    private func setUpStatusItem(unavailable: [CaptureMode]) {
+    private func setUpStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: "Nibmark")
+        statusItem = item
+    }
 
+    private func updateMenu(unavailable: [CaptureMode]) {
         let menu = NSMenu()
         for mode in [CaptureMode.area, .window, .fullScreen, .text] {
             let registered = !unavailable.contains(mode)
+            let shortcut = registered ? settings.shortcut(for: mode) : nil
             let menuItem = NSMenuItem(
                 title: registered ? mode.title : "\(mode.title)(ショートカット登録失敗)",
                 action: #selector(captureFromMenu(_:)),
-                keyEquivalent: registered ? mode.keyEquivalent : ""
+                keyEquivalent: shortcut.map(KeyMapping.menuKeyEquivalent) ?? ""
             )
-            menuItem.keyEquivalentModifierMask = [.control, .shift]
+            menuItem.keyEquivalentModifierMask = shortcut.map { KeyMapping.flags(from: $0.modifiers) } ?? []
             menuItem.target = self
             menuItem.tag = Int(mode.rawValue)
             menu.addItem(menuItem)
         }
         menu.addItem(.separator())
+        let settingsItem = NSMenuItem(title: "設定…", action: #selector(openSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
         menu.addItem(NSMenuItem(title: "Nibmark を終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-        item.menu = menu
-        statusItem = item
+        statusItem?.menu = menu
+    }
+
+    @objc private func openSettings() {
+        settingsWindow.show()
     }
 
     @objc private func captureFromMenu(_ sender: NSMenuItem) {

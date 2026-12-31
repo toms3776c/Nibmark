@@ -63,7 +63,7 @@ final class ThumbnailController {
 
     private func save(_ capture: Capture, from panel: ThumbnailPanel) {
         do {
-            try CaptureExporter.saveToDesktop(capture)
+            try CaptureExporter.save(capture)
             close(panel)
         } catch {
             NSApp.activate(ignoringOtherApps: true)

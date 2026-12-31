@@ -1,0 +1,75 @@
+import Foundation
+
+/// The choices made in the settings window, kept in user defaults.
+public struct SettingsStore {
+    private let defaults: UserDefaults
+    private static let saveDirectoryKey = "saveDirectory"
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    /// Wraps the shortcut so that "none" can be told apart from "never set".
+    private struct Entry: Codable {
+        let shortcut: Shortcut?
+    }
+
+    private static func key(_ mode: CaptureMode) -> String {
+        "shortcut.\(mode.rawValue)"
+    }
+
+    /// Nil when the user removed the shortcut.
+    public func shortcut(for mode: CaptureMode) -> Shortcut? {
+        guard
+            let data = defaults.data(forKey: Self.key(mode)),
+            let entry = try? JSONDecoder().decode(Entry.self, from: data)
+        else { return mode.defaultShortcut }
+        return entry.shortcut
+    }
+
+    public var shortcuts: [CaptureMode: Shortcut] {
+        var result: [CaptureMode: Shortcut] = [:]
+        for mode in CaptureMode.allCases {
+            result[mode] = shortcut(for: mode)
+        }
+        return result
+    }
+
+    public func setShortcut(_ shortcut: Shortcut?, for mode: CaptureMode) {
+        guard let data = try? JSONEncoder().encode(Entry(shortcut: shortcut)) else { return }
+        defaults.set(data, forKey: Self.key(mode))
+    }
+
+    /// The other capture already using this key press.
+    public func conflict(with shortcut: Shortcut, for mode: CaptureMode) -> CaptureMode? {
+        CaptureMode.allCases.first { $0 != mode && self.shortcut(for: $0)?.matches(shortcut) == true }
+    }
+
+    /// The folder the user picked, or nil for the Desktop.
+    public var customSaveDirectory: URL? {
+        defaults.string(forKey: Self.saveDirectoryKey).map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
+
+    public func setSaveDirectory(_ url: URL?) {
+        if let url {
+            defaults.set(url.path, forKey: Self.saveDirectoryKey)
+        } else {
+            defaults.removeObject(forKey: Self.saveDirectoryKey)
+        }
+    }
+
+    public func saveDirectory() throws -> URL {
+        if let custom = customSaveDirectory { return custom }
+        return try FileManager.default.url(
+            for: .desktopDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: false
+        )
+    }
+
+    public func reset() {
+        CaptureMode.allCases.forEach { defaults.removeObject(forKey: Self.key($0)) }
+        setSaveDirectory(nil)
+    }
+}

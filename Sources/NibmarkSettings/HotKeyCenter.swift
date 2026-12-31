@@ -1,16 +1,19 @@
 import AppKit
 import Carbon.HIToolbox
+import NibmarkCore
 
 /// Global shortcuts through Carbon, which needs no Accessibility permission.
 @MainActor
-final class HotKeyCenter {
+public final class HotKeyCenter {
     private var handler: ((CaptureMode) -> Void)?
     private var hotKeys: [EventHotKeyRef] = []
     private var eventHandler: EventHandlerRef?
 
-    /// Returns the modes whose shortcut could not be registered.
-    func register(handler: @escaping (CaptureMode) -> Void) -> [CaptureMode] {
+    public init() {}
+
+    public func start(handler: @escaping (CaptureMode) -> Void) {
         self.handler = handler
+        guard eventHandler == nil else { return }
 
         var spec = EventTypeSpec(
             eventClass: OSType(kEventClassKeyboard),
@@ -44,14 +47,20 @@ final class HotKeyCenter {
             Unmanaged.passUnretained(self).toOpaque(),
             &eventHandler
         )
+    }
 
+    /// Replaces the registered shortcuts and returns the modes whose shortcut
+    /// could not be registered.
+    public func register(_ shortcuts: [CaptureMode: Shortcut]) -> [CaptureMode] {
+        unregisterAll()
         var failed: [CaptureMode] = []
         for mode in CaptureMode.allCases {
+            guard let shortcut = shortcuts[mode] else { continue }
             var reference: EventHotKeyRef?
             let id = EventHotKeyID(signature: OSType(0x4E42_4D4B), id: mode.rawValue) // "NBMK"
             let status = RegisterEventHotKey(
-                mode.keyCode,
-                UInt32(controlKey | shiftKey),
+                UInt32(shortcut.keyCode),
+                Self.carbonModifiers(shortcut.modifiers),
                 id,
                 GetApplicationEventTarget(),
                 0,
@@ -64,5 +73,19 @@ final class HotKeyCenter {
             }
         }
         return failed
+    }
+
+    public func unregisterAll() {
+        hotKeys.forEach { UnregisterEventHotKey($0) }
+        hotKeys = []
+    }
+
+    static func carbonModifiers(_ modifiers: Shortcut.Modifiers) -> UInt32 {
+        var result = 0
+        if modifiers.contains(.control) { result |= controlKey }
+        if modifiers.contains(.option) { result |= optionKey }
+        if modifiers.contains(.shift) { result |= shiftKey }
+        if modifiers.contains(.command) { result |= cmdKey }
+        return UInt32(result)
     }
 }

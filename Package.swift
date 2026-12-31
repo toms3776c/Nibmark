@@ -7,8 +7,10 @@ let package = Package(
     targets: [
         .target(name: "NibmarkCore"),
         .target(name: "NibmarkEditor", dependencies: ["NibmarkCore"]),
-        .executableTarget(name: "Nibmark", dependencies: ["NibmarkCore", "NibmarkEditor"]),
+        .target(name: "NibmarkSettings", dependencies: ["NibmarkCore"]),
+        .executableTarget(name: "Nibmark", dependencies: ["NibmarkCore", "NibmarkEditor", "NibmarkSettings"]),
         .testTarget(name: "NibmarkCoreTests", dependencies: ["NibmarkCore"]),
         .testTarget(name: "NibmarkEditorTests", dependencies: ["NibmarkEditor", "NibmarkCore"]),
+        .testTarget(name: "NibmarkSettingsTests", dependencies: ["NibmarkSettings", "NibmarkCore"]),
     ]
 )
