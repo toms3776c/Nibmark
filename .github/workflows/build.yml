@@ -1,0 +1,53 @@
+name: Build
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Test
+        run: |
+          set -o pipefail
+          swift --version
+          swift test 2>&1 | tee test.log
+
+      - name: Build app bundle
+        run: |
+          set -o pipefail
+          ./scripts/build-app.sh 2>&1 | tee build.log
+          codesign --verify --strict dist/Nibmark.app
+
+      - name: Launch check
+        run: |
+          dist/Nibmark.app/Contents/MacOS/Nibmark &
+          pid=$!
+          sleep 5
+          kill -0 "$pid"
+          kill "$pid"
+
+      - name: Report compiler messages
+        if: always()
+        run: |
+          cat test.log build.log 2>/dev/null |
+            sed -n -E "s|^$GITHUB_WORKSPACE/([^:]+):([0-9]+):[0-9]+: (error\|warning): (.*)|::\3 file=\1,line=\2::\4|p" |
+            sort -u | head -n 20
+
+      - name: Zip app
+        run: ditto -c -k --keepParent dist/Nibmark.app Nibmark.zip
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: Nibmark
+          path: Nibmark.zip
