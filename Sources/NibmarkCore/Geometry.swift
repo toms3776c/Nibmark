@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Coordinate math shared by the capture overlay.

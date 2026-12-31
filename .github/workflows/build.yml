@@ -40,8 +40,9 @@ jobs:
       - name: Report compiler messages
         if: always()
         run: |
-          cat test.log build.log 2>/dev/null | grep -E '(error|warning):' | sort -u | head -n 9 |
-            while IFS= read -r line; do echo "::error::$line"; done || true
+          cat test.log build.log 2>/dev/null |
+            sed -n -E "s|^$GITHUB_WORKSPACE/([^:]+):([0-9]+):[0-9]+: (error\|warning): (.*)|::\3 file=\1,line=\2::\4|p" |
+            sort -u | head -n 20
 
       - name: Zip app
         run: ditto -c -k --keepParent dist/Nibmark.app Nibmark.zip
