@@ -1,4 +1,5 @@
 import AppKit
+import NibmarkEditor
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -11,6 +12,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.coordinator.start(mode)
         }
         setUpStatusItem(unavailable: failed)
+        NSApp.mainMenu = EditorMenu.make()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard coordinator.hasUnsavedEdits else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "コピーも保存もしていない注釈があります"
+        alert.informativeText = "終了すると注釈は失われます。"
+        alert.addButton(withTitle: "キャンセル")
+        alert.addButton(withTitle: "終了する")
+        NSApp.activate(ignoringOtherApps: true)
+        return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
     }
 
     private func setUpStatusItem(unavailable: [CaptureMode]) {

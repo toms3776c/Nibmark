@@ -1,0 +1,103 @@
+import CoreGraphics
+import Foundation
+
+/// Annotation coordinates are image pixels with a bottom-left origin, so they
+/// do not depend on how large the image is shown.
+public struct Annotation: Equatable {
+    public enum Shape: Equatable {
+        case arrow(from: CGPoint, to: CGPoint)
+        case box(CGRect)
+        /// `topLeft` is where the first line starts.
+        case text(String, topLeft: CGPoint)
+        case mosaic(CGRect)
+    }
+
+    public var shape: Shape
+    public var color: AnnotationColor
+
+    public init(shape: Shape, color: AnnotationColor) {
+        self.shape = shape
+        self.color = color
+    }
+}
+
+public enum AnnotationColor: Int, CaseIterable {
+    case red, yellow, green, blue, black, white
+
+    public var cgColor: CGColor {
+        let (r, g, b): (CGFloat, CGFloat, CGFloat)
+        switch self {
+        case .red: (r, g, b) = (1.0, 0.23, 0.19)
+        case .yellow: (r, g, b) = (1.0, 0.8, 0.0)
+        case .green: (r, g, b) = (0.2, 0.78, 0.35)
+        case .blue: (r, g, b) = (0.0, 0.48, 1.0)
+        case .black: (r, g, b) = (0.0, 0.0, 0.0)
+        case .white: (r, g, b) = (1.0, 1.0, 1.0)
+        }
+        return CGColor(srgbRed: r, green: g, blue: b, alpha: 1)
+    }
+
+    /// Readable around text of this color.
+    public var outlineColor: CGColor {
+        switch self {
+        case .white, .yellow: return AnnotationColor.black.cgColor
+        default: return AnnotationColor.white.cgColor
+        }
+    }
+}
+
+/// The annotations on one image, with undo and redo.
+public struct AnnotationHistory {
+    public private(set) var annotations: [Annotation] = []
+    private var undone: [Annotation] = []
+
+    public init() {}
+
+    public var canUndo: Bool { !annotations.isEmpty }
+    public var canRedo: Bool { !undone.isEmpty }
+
+    public mutating func add(_ annotation: Annotation) {
+        annotations.append(annotation)
+        undone = []
+    }
+
+    public mutating func undo() {
+        guard let last = annotations.popLast() else { return }
+        undone.append(last)
+    }
+
+    public mutating func redo() {
+        guard let next = undone.popLast() else { return }
+        annotations.append(next)
+    }
+}
+
+public enum ArrowGeometry {
+    /// The outline of an arrow with a tapered shaft, pointing at `end`.
+    /// Empty when the arrow is too short to have a direction.
+    public static func outline(from start: CGPoint, to end: CGPoint, lineWidth: CGFloat) -> [CGPoint] {
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        let length = hypot(dx, dy)
+        guard length >= 1 else { return [] }
+        let along = CGVector(dx: dx / length, dy: dy / length)
+        let across = CGVector(dx: -along.dy, dy: along.dx)
+        let headLength = min(lineWidth * 4.5, length * 0.6)
+        let headHalf = headLength * 0.6
+        let neckHalf = min(lineWidth * 0.8, headHalf * 0.5)
+        let neck = CGPoint(x: end.x - along.dx * headLength, y: end.y - along.dy * headLength)
+
+        func offset(_ point: CGPoint, _ distance: CGFloat) -> CGPoint {
+            CGPoint(x: point.x + across.dx * distance, y: point.y + across.dy * distance)
+        }
+        return [
+            offset(start, lineWidth * 0.2),
+            offset(neck, neckHalf),
+            offset(neck, headHalf),
+            end,
+            offset(neck, -headHalf),
+            offset(neck, -neckHalf),
+            offset(start, -lineWidth * 0.2),
+        ]
+    }
+}

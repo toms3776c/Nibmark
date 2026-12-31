@@ -1,5 +1,6 @@
 import AppKit
 import NibmarkCore
+import NibmarkEditor
 
 /// Floating previews in the lower-left corner with copy and save buttons.
 @MainActor
@@ -7,6 +8,7 @@ final class ThumbnailController {
     private var panels: [ThumbnailPanel] = []
     private let limit = 4
     private let margin: CGFloat = 16
+    private let editors = EditorPresenter()
 
     func show(_ capture: Capture, on screen: NSScreen) {
         let panel = ThumbnailPanel(capture: capture, screen: screen)
@@ -17,6 +19,10 @@ final class ThumbnailController {
         panel.onSave = { [weak self, weak panel] in
             guard let panel else { return }
             self?.save(capture, from: panel)
+        }
+        panel.onEdit = { [weak self, weak panel] in
+            guard let panel else { return }
+            self?.edit(capture, from: panel)
         }
         panel.onClose = { [weak self, weak panel] in
             guard let panel else { return }
@@ -48,10 +54,7 @@ final class ThumbnailController {
     }
 
     private func copy(_ capture: Capture, from panel: ThumbnailPanel) {
-        guard let data = capture.pngData else { return NSSound.beep() }
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        if pasteboard.setData(data, forType: .png) {
+        if CaptureExporter.copy(capture) {
             close(panel)
         } else {
             NSSound.beep()
@@ -59,24 +62,27 @@ final class ThumbnailController {
     }
 
     private func save(_ capture: Capture, from panel: ThumbnailPanel) {
-        guard let data = capture.pngData else { return NSSound.beep() }
         do {
-            let desktop = try FileManager.default.url(
-                for: .desktopDirectory,
-                in: .userDomainMask,
-                appropriateFor: nil,
-                create: false
-            )
-            let url = FileNaming.availableURL(in: desktop, baseName: FileNaming.baseName(for: Date())) {
-                FileManager.default.fileExists(atPath: $0.path)
-            }
-            try data.write(to: url, options: .withoutOverwriting)
+            try CaptureExporter.saveToDesktop(capture)
             close(panel)
         } catch {
             NSApp.activate(ignoringOtherApps: true)
             NSAlert(error: error).runModal()
         }
     }
+
+    /// The thumbnail makes way for the editor, and comes back if the editor is
+    /// closed without the image having been copied or saved.
+    private func edit(_ capture: Capture, from panel: ThumbnailPanel) {
+        let screen = panel.targetScreen
+        close(panel)
+        editors.open(capture, on: screen) { [weak self] exported in
+            guard !exported else { return }
+            self?.show(capture, on: screen)
+        }
+    }
+
+    var hasUnsavedEdits: Bool { editors.hasUnsavedEdits }
 }
 
 /// Lets the buttons react to the first click while another app is active.
@@ -88,11 +94,12 @@ final class ThumbnailPanel: NSPanel {
     let targetScreen: NSScreen
     var onCopy: (() -> Void)?
     var onSave: (() -> Void)?
+    var onEdit: (() -> Void)?
     var onClose: (() -> Void)?
 
     init(capture: Capture, screen: NSScreen) {
         targetScreen = screen
-        let size = NSSize(width: 220, height: 180)
+        let size = NSSize(width: 240, height: 180)
         super.init(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -114,15 +121,16 @@ final class ThumbnailPanel: NSPanel {
         background.layer?.cornerRadius = 10
         background.layer?.masksToBounds = true
 
-        let preview = NSImageView(frame: NSRect(x: 8, y: 44, width: 204, height: 128))
+        let preview = NSImageView(frame: NSRect(x: 8, y: 44, width: 224, height: 128))
         preview.image = NSImage(cgImage: capture.image, size: capture.pointSize)
         preview.imageScaling = .scaleProportionallyUpOrDown
         background.addSubview(preview)
 
         let buttons: [(String, Selector, NSRect)] = [
-            ("コピー", #selector(copyTapped), NSRect(x: 8, y: 8, width: 86, height: 28)),
-            ("保存", #selector(saveTapped), NSRect(x: 98, y: 8, width: 76, height: 28)),
-            ("✕", #selector(closeTapped), NSRect(x: 178, y: 8, width: 34, height: 28)),
+            ("コピー", #selector(copyTapped), NSRect(x: 6, y: 8, width: 74, height: 28)),
+            ("保存", #selector(saveTapped), NSRect(x: 80, y: 8, width: 62, height: 28)),
+            ("編集", #selector(editTapped), NSRect(x: 142, y: 8, width: 60, height: 28)),
+            ("✕", #selector(closeTapped), NSRect(x: 202, y: 8, width: 32, height: 28)),
         ]
         for (title, action, frame) in buttons {
             let button = FirstMouseButton(title: title, target: self, action: action)
@@ -135,5 +143,6 @@ final class ThumbnailPanel: NSPanel {
 
     @objc private func copyTapped() { onCopy?() }
     @objc private func saveTapped() { onSave?() }
+    @objc private func editTapped() { onEdit?() }
     @objc private func closeTapped() { onClose?() }
 }
