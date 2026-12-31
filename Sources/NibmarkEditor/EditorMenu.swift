@@ -12,10 +12,10 @@ public enum EditorMenu {
             item("保存", #selector(EditorCanvasView.saveImage(_:)), "s"),
             item("閉じる", #selector(NSWindow.performClose(_:)), "w"),
         ]))
-        let redo = item("やり直す", Selector(("redo:")), "z")
+        let redo = item("やり直す", #selector(EditorCanvasView.redo(_:)), "z")
         redo.keyEquivalentModifierMask = [.command, .shift]
         main.addItem(submenu("編集", items: [
-            item("取り消す", Selector(("undo:")), "z"),
+            item("取り消す", #selector(EditorCanvasView.undo(_:)), "z"),
             redo,
             .separator(),
             item("カット", #selector(NSText.cut(_:)), "x"),
