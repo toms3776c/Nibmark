@@ -56,6 +56,17 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertNil(store.conflict(with: taken, for: .window))
     }
 
+    func testFileNameTemplate() {
+        XCTAssertEqual(store.fileNameTemplate, FileNaming.defaultTemplate)
+        store.setFileNameTemplate("image")
+        XCTAssertEqual(SettingsStore(defaults: defaults).fileNameTemplate, "image")
+        store.setFileNameTemplate("  ")
+        XCTAssertEqual(store.fileNameTemplate, FileNaming.defaultTemplate)
+        store.setFileNameTemplate("image")
+        store.reset()
+        XCTAssertEqual(store.fileNameTemplate, FileNaming.defaultTemplate)
+    }
+
     func testSaveDirectoryAndReset() throws {
         XCTAssertNil(store.customSaveDirectory)
         XCTAssertEqual(try store.saveDirectory().lastPathComponent, "Desktop")

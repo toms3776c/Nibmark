@@ -3,6 +3,15 @@ import NibmarkCore
 import NibmarkEditor
 import ScreenCaptureKit
 
+/// An app window as the window server reports it.
+private struct ScreenWindow {
+    let id: CGWindowID
+    /// In CoreGraphics coordinates.
+    let bounds: CGRect
+    let pid: pid_t
+    let owner: String?
+}
+
 /// Runs one capture from shortcut to thumbnail.
 @MainActor
 final class CaptureCoordinator {
@@ -20,19 +29,24 @@ final class CaptureCoordinator {
         // A notice left over from the last reading would be in the way.
         toasts.hide()
         let screen = NSScreen.underMouse
+        // For the file name, as the screen is before anything covers it. A
+        // window capture uses the chosen window's app instead.
+        let windows = frontToBackWindows()
         Task { [self] in
             do {
                 switch mode {
                 case .area:
-                    try await startAreaSelection { [weak self] selected, screen in
+                    try await startAreaSelection { [weak self] selected, region, screen in
+                        var selected = selected
+                        selected.appName = self?.appName(showingIn: region, of: windows)
                         self?.thumbnails.show(selected, on: screen)
                     }
                 case .text:
-                    try await startAreaSelection { [weak self] selected, screen in
+                    try await startAreaSelection { [weak self] selected, _, screen in
                         self?.copyText(in: selected, on: screen)
                     }
                 case .window: try await startWindowSelection()
-                case .fullScreen: try await captureFullScreen(screen)
+                case .fullScreen: try await captureFullScreen(screen, windows: windows)
                 }
             } catch {
                 finish()
@@ -41,15 +55,17 @@ final class CaptureCoordinator {
         }
     }
 
-    private func captureFullScreen(_ screen: NSScreen?) async throws {
+    private func captureFullScreen(_ screen: NSScreen?, windows: [ScreenWindow]) async throws {
         guard let screen, let displayID = screen.displayID else { throw CaptureError.displayNotFound }
         let content = try await ScreenCapturer.shareableContent()
-        let capture = try await ScreenCapturer.capture(displayID: displayID, content: content)
+        var capture = try await ScreenCapturer.capture(displayID: displayID, content: content)
+        capture.appName = appName(showingIn: screen.frame, of: windows)
         finish()
         thumbnails.show(capture, on: screen)
     }
 
-    private func startAreaSelection(then use: @escaping (Capture, NSScreen) -> Void) async throws {
+    /// `use` receives the selected region in global AppKit coordinates.
+    private func startAreaSelection(then use: @escaping (Capture, CGRect, NSScreen) -> Void) async throws {
         let content = try await ScreenCapturer.shareableContent()
         // Capture every screen before covering any of them.
         var frozen: [(NSScreen, Capture)] = []
@@ -62,9 +78,9 @@ final class CaptureCoordinator {
         present(frozen.map { screen, capture in
             let view = AreaSelectionView(capture: capture, size: screen.frame.size)
             view.onCancel = { [weak self] in self?.finish() }
-            view.onSelect = { [weak self] selected in
+            view.onSelect = { [weak self] selected, selection in
                 self?.finish()
-                use(selected, screen)
+                use(selected, selection.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY), screen)
             }
             return OverlayPanel(screen: screen, view: view)
         })
@@ -116,7 +132,8 @@ final class CaptureCoordinator {
                 self.dismissOverlays()
                 Task {
                     do {
-                        let capture = try await ScreenCapturer.capture(window: window)
+                        var capture = try await ScreenCapturer.capture(window: window)
+                        capture.appName = window.owningApplication?.applicationName
                         self.finish()
                         self.thumbnails.show(capture, on: screen)
                     } catch {
@@ -131,7 +148,7 @@ final class CaptureCoordinator {
 
     /// Ordinary app windows, frontmost first. ScreenCaptureKit does not
     /// promise any order, so this comes from the window server.
-    private func frontToBackWindows() -> [(id: CGWindowID, bounds: CGRect)] {
+    private func frontToBackWindows() -> [ScreenWindow] {
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
         let ownPID = ProcessInfo.processInfo.processIdentifier
@@ -145,8 +162,19 @@ final class CaptureCoordinator {
                 let bounds = CGRect(dictionaryRepresentation: dictionary),
                 bounds.width >= 40, bounds.height >= 40
             else { return nil }
-            return (id, bounds)
+            let owner = info[kCGWindowOwnerName as String] as? String
+            return ScreenWindow(id: id, bounds: bounds, pid: pid, owner: owner)
         }
+    }
+
+    /// The app seen most in `region`, or nil when only the desktop is there.
+    /// The app last clicked may be somewhere else entirely.
+    private func appName(showingIn region: CGRect, of windows: [ScreenWindow]) -> String? {
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        let frames = windows.map { Geometry.appKitRect(fromCoreGraphics: $0.bounds, primaryHeight: primaryHeight) }
+        guard let index = Geometry.mostVisible(in: region, frames: frames) else { return nil }
+        let window = windows[index]
+        return NSRunningApplication(processIdentifier: window.pid)?.localizedName ?? window.owner
     }
 
     private func present(_ panels: [OverlayPanel]) {
