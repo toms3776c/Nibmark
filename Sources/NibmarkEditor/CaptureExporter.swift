@@ -35,6 +35,14 @@ public enum CaptureExporter {
         try save(capture, in: settings.saveDirectory(), template: settings.fileNameTemplate)
     }
 
+    /// For a thumbnail that is about to go away by itself: saves the capture if
+    /// the settings ask for it. Throws when it could not be saved, in which case
+    /// the thumbnail has to stay.
+    public static func keepBeforeDismissal(_ capture: Capture, settings: SettingsStore = SettingsStore()) throws {
+        guard settings.savesDismissedThumbnails else { return }
+        try save(capture, settings: settings)
+    }
+
     static func save(
         _ capture: Capture,
         in directory: URL,

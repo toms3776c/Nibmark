@@ -7,6 +7,9 @@ public struct SettingsStore {
     private static let fileNameTemplateKey = "fileNameTemplate"
     private static let opensEditorKey = "opensEditorAfterCapture"
 
+    private static let thumbnailTimeoutKey = "thumbnailTimeout"
+    private static let savesDismissedKey = "savesDismissedThumbnails"
+
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
     }
@@ -92,10 +95,30 @@ public struct SettingsStore {
         defaults.set(opens, forKey: Self.opensEditorKey)
     }
 
+    public var thumbnailTimeout: ThumbnailTimeout {
+        (defaults.object(forKey: Self.thumbnailTimeoutKey) as? Int)
+            .flatMap(ThumbnailTimeout.init) ?? .thirtySeconds
+    }
+
+    public func setThumbnailTimeout(_ timeout: ThumbnailTimeout) {
+        defaults.set(timeout.rawValue, forKey: Self.thumbnailTimeoutKey)
+    }
+
+    /// Whether a thumbnail that goes away without being asked to is saved first.
+    public var savesDismissedThumbnails: Bool {
+        defaults.object(forKey: Self.savesDismissedKey) as? Bool ?? true
+    }
+
+    public func setSavesDismissedThumbnails(_ saves: Bool) {
+        defaults.set(saves, forKey: Self.savesDismissedKey)
+    }
+
     public func reset() {
         CaptureMode.allCases.forEach { defaults.removeObject(forKey: Self.key($0)) }
         setSaveDirectory(nil)
         defaults.removeObject(forKey: Self.fileNameTemplateKey)
         defaults.removeObject(forKey: Self.opensEditorKey)
+        defaults.removeObject(forKey: Self.thumbnailTimeoutKey)
+        defaults.removeObject(forKey: Self.savesDismissedKey)
     }
 }

@@ -75,6 +75,28 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertFalse(store.opensEditorAfterCapture)
     }
 
+    func testThumbnailDismissalSettings() {
+        XCTAssertEqual(store.thumbnailTimeout, .thirtySeconds)
+        XCTAssertTrue(store.savesDismissedThumbnails)
+        store.setThumbnailTimeout(.never)
+        store.setSavesDismissedThumbnails(false)
+        let reloaded = SettingsStore(defaults: defaults)
+        XCTAssertEqual(reloaded.thumbnailTimeout, .never)
+        XCTAssertFalse(reloaded.savesDismissedThumbnails)
+        store.reset()
+        XCTAssertEqual(store.thumbnailTimeout, .thirtySeconds)
+        XCTAssertTrue(store.savesDismissedThumbnails)
+    }
+
+    func testCountdownStartsOverWhileHeld() {
+        var countdown = ThumbnailCountdown()
+        XCTAssertFalse(countdown.advance(by: 9, isHeld: false, timeout: .tenSeconds))
+        XCTAssertFalse(countdown.advance(by: 9, isHeld: true, timeout: .tenSeconds))
+        XCTAssertFalse(countdown.advance(by: 9, isHeld: false, timeout: .tenSeconds))
+        XCTAssertTrue(countdown.advance(by: 1, isHeld: false, timeout: .tenSeconds))
+        XCTAssertFalse(countdown.advance(by: 999, isHeld: false, timeout: .never))
+    }
+
     func testSaveDirectoryAndReset() throws {
         XCTAssertNil(store.customSaveDirectory)
         XCTAssertEqual(try store.saveDirectory().lastPathComponent, "Desktop")
