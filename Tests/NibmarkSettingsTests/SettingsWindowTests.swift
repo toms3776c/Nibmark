@@ -19,6 +19,22 @@ final class KeyMappingTests: XCTestCase {
 }
 
 @MainActor
+private final class FakeLoginItem: LoginItem {
+    struct Refused: Error {}
+    var state = LoginItemState.off
+    var refuses = false
+    private(set) var changes: [Bool] = []
+
+    func setEnabled(_ enabled: Bool) throws {
+        changes.append(enabled)
+        if refuses { throw Refused() }
+        state = enabled ? .on : .off
+    }
+
+    func openSystemSettings() {}
+}
+
+@MainActor
 final class SettingsWindowTests: XCTestCase {
     private let suite = "NibmarkSettingsWindowTests"
     private var defaults: UserDefaults!
@@ -46,9 +62,53 @@ final class SettingsWindowTests: XCTestCase {
 
     private func makeController(
         _ store: SettingsStore,
-        _ hotKeys: HotKeyCenter
+        _ hotKeys: HotKeyCenter,
+        _ loginItem: FakeLoginItem? = nil
     ) -> SettingsWindowController {
-        SettingsWindowController(store: store, hotKeys: hotKeys) { _ in }
+        // Never the real one, which would change the login items of this Mac.
+        SettingsWindowController(store: store, hotKeys: hotKeys, loginItem: loginItem ?? FakeLoginItem()) { _ in }
+    }
+
+    func testLaunchAtLoginIsAppliedOnSave() {
+        let store = SettingsStore(defaults: defaults)
+        let hotKeys = HotKeyCenter()
+        defer { hotKeys.unregisterAll() }
+        let loginItem = FakeLoginItem()
+        let controller = makeController(store, hotKeys, loginItem)
+        controller.showPage(.general)
+        XCTAssertEqual(controller.launchAtLogin.state, .off)
+        XCTAssertTrue(controller.approvalNote.isHidden)
+
+        controller.launchAtLogin.performClick(nil)
+        XCTAssertEqual(loginItem.changes, [], "not before saving")
+        XCTAssertTrue(controller.save())
+        XCTAssertEqual(loginItem.changes, [true])
+        XCTAssertFalse(controller.saveButton.isEnabled)
+
+        controller.launchAtLogin.performClick(nil)
+        XCTAssertTrue(controller.save())
+        XCTAssertEqual(loginItem.changes, [true, false])
+    }
+
+    func testLaunchAtLoginFailureAndApproval() {
+        let store = SettingsStore(defaults: defaults)
+        let hotKeys = HotKeyCenter()
+        defer { hotKeys.unregisterAll() }
+        let loginItem = FakeLoginItem()
+        loginItem.refuses = true
+        let controller = makeController(store, hotKeys, loginItem)
+
+        controller.launchAtLogin.performClick(nil)
+        XCTAssertFalse(controller.save())
+        XCTAssertEqual(controller.launchAtLogin.state, .off)
+        XCTAssertTrue(controller.message.stringValue.contains("変更できませんでした"))
+
+        // Switched off in System Settings while the window was in the background.
+        loginItem.state = .needsApproval
+        controller.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+        XCTAssertEqual(controller.launchAtLogin.state, .on)
+        XCTAssertFalse(controller.approvalNote.isHidden)
+        XCTAssertFalse(controller.saveButton.isEnabled)
     }
 
     func testOpenEditorCheckbox() {
