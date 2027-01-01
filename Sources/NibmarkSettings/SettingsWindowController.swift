@@ -1,15 +1,42 @@
 import AppKit
 import NibmarkCore
 
-/// The settings window: one shortcut per capture, what follows a capture, when
-/// thumbnails go away, the folder to save into and how saved files are named.
+/// The pages of the settings window.
+enum SettingsPage: Int, CaseIterable {
+    case shortcuts
+    case saving
+    case afterCapture
+
+    var title: String {
+        switch self {
+        case .shortcuts: return "ショートカット"
+        case .saving: return "保存"
+        case .afterCapture: return "撮影後"
+        }
+    }
+}
+
+/// What to do with changes that were not saved when the window is going away.
+enum UnsavedChoice {
+    case save
+    case discard
+    case cancel
+}
+
+/// The settings window, one page per subject. Nothing changes until the save
+/// button is pressed.
 @MainActor
 public final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
     private let store: SettingsStore
     private let hotKeys: HotKeyCenter
-    /// Called after a change, with the modes whose shortcut is not working.
+    /// Called after registering, with the modes whose shortcut is not working.
     private let onChange: ([CaptureMode]) -> Void
+    /// What the window shows, which may not be saved yet.
+    private(set) var draft: SettingsDraft
     private var recorders: [CaptureMode: ShortcutRecorder] = [:]
+    private var pages: [SettingsPage: NSView] = [:]
+    let tabs = NSSegmentedControl()
+    let saveButton = NSButton(title: "保存", target: nil, action: nil)
     let message = NSTextField(wrappingLabelWithString: "")
     private let folder = NSTextField(labelWithString: "")
     let openEditor = NSButton(checkboxWithTitle: "撮影後すぐに編集画面を開く", target: nil, action: nil)
@@ -18,11 +45,14 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     let presets = NSPopUpButton()
     let template = NSTextField(string: "")
     let preview = NSTextField(labelWithString: "")
+    /// Replaced by tests, which cannot answer an alert.
+    var askAboutUnsavedChanges: @MainActor () -> UnsavedChoice = SettingsWindowController.runUnsavedAlert
 
     public init(store: SettingsStore, hotKeys: HotKeyCenter, onChange: @escaping ([CaptureMode]) -> Void) {
         self.store = store
         self.hotKeys = hotKeys
         self.onChange = onChange
+        draft = store.draft
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 300),
             styleMask: [.titled, .closable],
@@ -42,14 +72,98 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         fatalError("init(coder:) is not supported")
     }
 
+    var hasUnsavedChanges: Bool { draft != store.draft }
+
     public func show() {
-        if window?.isVisible != true { apply() }
+        if window?.isVisible != true {
+            draft = store.draft
+            registerSaved()
+        }
         NSApp.activate(ignoringOtherApps: true)
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
     }
 
     private func buildContent(in window: NSWindow) {
+        tabs.segmentCount = SettingsPage.allCases.count
+        tabs.trackingMode = .selectOne
+        for page in SettingsPage.allCases {
+            tabs.setLabel(page.title, forSegment: page.rawValue)
+        }
+        tabs.target = self
+        tabs.action = #selector(choosePage)
+
+        pages = [
+            .shortcuts: shortcutsPage(),
+            .saving: savingPage(),
+            .afterCapture: afterCapturePage(),
+        ]
+        // The pages lie on top of each other, so the window fits the largest
+        // one and does not change size between them.
+        let container = NSView()
+        for page in pages.values {
+            page.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(page)
+            NSLayoutConstraint.activate([
+                page.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                page.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                page.topAnchor.constraint(equalTo: container.topAnchor),
+                page.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor),
+            ])
+        }
+        let fill = container.heightAnchor.constraint(equalToConstant: 0)
+        fill.priority = .defaultLow
+        fill.isActive = true
+
+        message.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+
+        let reset = NSButton(title: "初期設定に戻す", target: self, action: #selector(resetAll))
+        saveButton.target = self
+        saveButton.action = #selector(saveTapped)
+        saveButton.keyEquivalent = "\r"
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let buttons = NSStackView(views: [reset, spacer, saveButton])
+
+        let separator = NSBox()
+        separator.boxType = .separator
+
+        let stack = NSStackView(views: [tabs, container, separator, message, buttons])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 16
+        stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        let content = NSView()
+        content.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: content.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            content.widthAnchor.constraint(equalToConstant: 420),
+            container.widthAnchor.constraint(equalToConstant: 380),
+            separator.widthAnchor.constraint(equalToConstant: 380),
+            message.widthAnchor.constraint(equalToConstant: 380),
+            // Room for two lines, so a message does not move the buttons.
+            message.heightAnchor.constraint(greaterThanOrEqualToConstant: 30),
+            buttons.widthAnchor.constraint(equalToConstant: 380),
+        ])
+        window.contentView = content
+        showPage(.shortcuts)
+        window.setContentSize(content.fittingSize)
+    }
+
+    private func pageStack(_ views: [NSView]) -> NSStackView {
+        let stack = NSStackView(views: views)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 16
+        return stack
+    }
+
+    private func shortcutsPage() -> NSView {
         let rows: [[NSView]] = CaptureMode.allCases.map { mode in
             let recorder = ShortcutRecorder()
             recorder.widthAnchor.constraint(equalToConstant: 160).isActive = true
@@ -57,11 +171,14 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             // The current shortcuts must not fire while a new one is typed.
             recorder.onRecordingChanged = { [weak self] recording in
                 if recording {
+                    // Return is a key to record here, not the save button.
+                    self?.saveButton.keyEquivalent = ""
                     self?.message.stringValue = "Esc で取り消し、Delete でショートカットなし"
                     self?.message.textColor = .secondaryLabelColor
                     self?.hotKeys.unregisterAll()
                 } else {
-                    self?.apply()
+                    self?.saveButton.keyEquivalent = "\r"
+                    self?.registerSaved()
                 }
             }
             recorders[mode] = recorder
@@ -71,18 +188,13 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         grid.rowAlignment = .firstBaseline
         grid.column(at: 0).xPlacement = .trailing
         grid.columnSpacing = 12
+        let hint = NSTextField(labelWithString: "欄をクリックしてキーを押すと変更できます。")
+        hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        hint.textColor = .secondaryLabelColor
+        return pageStack([grid, hint])
+    }
 
-        openEditor.target = self
-        openEditor.action = #selector(toggleOpenEditor)
-
-        timeouts.addItems(withTitles: ThumbnailTimeout.allCases.map(\.title))
-        timeouts.target = self
-        timeouts.action = #selector(chooseTimeout)
-        let timeoutRow = NSStackView(views: [NSTextField(labelWithString: "サムネイルを消すまで"), timeouts])
-
-        saveDismissed.target = self
-        saveDismissed.action = #selector(toggleSaveDismissed)
-
+    private func savingPage() -> NSView {
         folder.lineBreakMode = .byTruncatingMiddle
         folder.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let choose = NSButton(title: "変更…", target: self, action: #selector(chooseFolder))
@@ -108,50 +220,75 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         preview.lineBreakMode = .byTruncatingMiddle
         preview.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let reset = NSButton(title: "初期設定に戻す", target: self, action: #selector(resetAll))
-        message.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-
-        let stack = NSStackView(views: [grid, message, openEditor, timeoutRow, saveDismissed, folderRow, presetRow, template, tokenRow, preview, reset])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 16
-        stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-
-        let content = NSView()
-        content.addSubview(stack)
+        let stack = pageStack([folderRow, presetRow, template, tokenRow, preview])
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: content.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            content.widthAnchor.constraint(equalToConstant: 420),
-            message.widthAnchor.constraint(equalToConstant: 380),
             folderRow.widthAnchor.constraint(equalToConstant: 380),
             template.widthAnchor.constraint(equalToConstant: 380),
             preview.widthAnchor.constraint(equalToConstant: 380),
         ])
-        window.contentView = content
-        window.setContentSize(content.fittingSize)
+        return stack
+    }
+
+    private func afterCapturePage() -> NSView {
+        openEditor.target = self
+        openEditor.action = #selector(toggleOpenEditor)
+
+        timeouts.addItems(withTitles: ThumbnailTimeout.allCases.map(\.title))
+        timeouts.target = self
+        timeouts.action = #selector(chooseTimeout)
+        let timeoutRow = NSStackView(views: [NSTextField(labelWithString: "サムネイルを消すまで"), timeouts])
+
+        saveDismissed.target = self
+        saveDismissed.action = #selector(toggleSaveDismissed)
+
+        return pageStack([openEditor, timeoutRow, saveDismissed])
+    }
+
+    func showPage(_ page: SettingsPage) {
+        stopRecording()
+        // A hidden field must not keep taking the typing.
+        window?.makeFirstResponder(nil)
+        tabs.selectedSegment = page.rawValue
+        for (other, view) in pages {
+            view.isHidden = other != page
+        }
+    }
+
+    @objc private func choosePage() {
+        guard let page = SettingsPage(rawValue: tabs.selectedSegment) else { return }
+        showPage(page)
     }
 
     func change(_ mode: CaptureMode, to shortcut: Shortcut?) {
         var problem: String?
         if let shortcut, let reason = shortcut.rejectionReason {
             problem = reason
-        } else if let shortcut, let other = store.conflict(with: shortcut, for: mode) {
+        } else if let shortcut, let other = draft.conflict(with: shortcut, for: mode) {
             problem = "\(shortcut.displayString) は「\(other.title)」で使っています"
         } else {
-            store.setShortcut(shortcut, for: mode)
+            draft.shortcuts[mode] = shortcut
         }
-        let failed = apply()
+        refresh()
         if let problem { showProblem(problem) }
-        if problem == nil, failed.contains(mode) { NSSound.beep() }
     }
 
-    /// Registers the stored shortcuts and shows where things stand.
+    /// Writes the draft and puts it into effect. False if a shortcut could not
+    /// be registered.
     @discardableResult
-    private func apply() -> [CaptureMode] {
+    func save() -> Bool {
+        stopRecording()
+        // End any typing, so a blank name shows the default it stands for.
+        window?.makeFirstResponder(nil)
+        store.save(draft)
+        draft = store.draft
+        let failed = registerSaved()
+        if !failed.isEmpty { NSSound.beep() }
+        return failed.isEmpty
+    }
+
+    /// Registers the saved shortcuts and shows where things stand.
+    @discardableResult
+    private func registerSaved() -> [CaptureMode] {
         let failed = hotKeys.register(store.shortcuts)
         refresh()
         if !failed.isEmpty {
@@ -164,25 +301,35 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
     private func refresh() {
         for (mode, recorder) in recorders {
-            recorder.shortcut = store.shortcut(for: mode)
+            recorder.shortcut = draft.shortcuts[mode]
         }
-        message.stringValue = "欄をクリックしてキーを押すと変更できます。"
-        message.textColor = .secondaryLabelColor
-        folder.stringValue = store.customSaveDirectory.map { ($0.path as NSString).abbreviatingWithTildeInPath }
+        folder.stringValue = draft.saveDirectory.map { ($0.path as NSString).abbreviatingWithTildeInPath }
             ?? "デスクトップ"
-        folder.toolTip = store.customSaveDirectory?.path
-        template.stringValue = store.fileNameTemplate
-        openEditor.state = store.opensEditorAfterCapture ? .on : .off
-        if let index = ThumbnailTimeout.allCases.firstIndex(of: store.thumbnailTimeout) {
+        folder.toolTip = draft.saveDirectory?.path
+        // Left alone while being typed in, so a blank field stays blank.
+        if template.currentEditor() == nil {
+            template.stringValue = draft.fileNameTemplate
+        }
+        openEditor.state = draft.opensEditorAfterCapture ? .on : .off
+        if let index = ThumbnailTimeout.allCases.firstIndex(of: draft.thumbnailTimeout) {
             timeouts.selectItem(at: index)
         }
-        saveDismissed.state = store.savesDismissedThumbnails ? .on : .off
+        saveDismissed.state = draft.savesDismissedThumbnails ? .on : .off
         showFileName()
+        showPending()
+    }
+
+    private func showPending() {
+        let pending = hasUnsavedChanges
+        saveButton.isEnabled = pending
+        window?.isDocumentEdited = pending
+        message.stringValue = pending ? "保存ボタンを押すまで反映されません。" : ""
+        message.textColor = .secondaryLabelColor
     }
 
     /// Selects the preset matching the stored template and shows an example.
     private func showFileName() {
-        let current = store.fileNameTemplate
+        let current = draft.fileNameTemplate
         let index = FileNamePreset.allCases.firstIndex { $0.template == current }
         presets.selectItem(at: index ?? FileNamePreset.allCases.count)
         let example = FileNaming.baseName(template: current, date: Date(), appName: "Safari")
@@ -191,21 +338,28 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         preview.toolTip = preview.stringValue
     }
 
+    @objc private func saveTapped() {
+        save()
+    }
+
     @objc private func toggleOpenEditor() {
         stopRecording()
-        store.setOpensEditorAfterCapture(openEditor.state == .on)
+        draft.opensEditorAfterCapture = openEditor.state == .on
+        showPending()
     }
 
     @objc func chooseTimeout() {
         stopRecording()
         let index = timeouts.indexOfSelectedItem
         guard ThumbnailTimeout.allCases.indices.contains(index) else { return }
-        store.setThumbnailTimeout(ThumbnailTimeout.allCases[index])
+        draft.thumbnailTimeout = ThumbnailTimeout.allCases[index]
+        showPending()
     }
 
     @objc private func toggleSaveDismissed() {
         stopRecording()
-        store.setSavesDismissedThumbnails(saveDismissed.state == .on)
+        draft.savesDismissedThumbnails = saveDismissed.state == .on
+        showPending()
     }
 
     @objc func choosePreset() {
@@ -218,9 +372,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         }
         // End any editing first, so the field takes the new value.
         window?.makeFirstResponder(nil)
-        store.setFileNameTemplate(FileNamePreset.allCases[index].template)
-        template.stringValue = store.fileNameTemplate
-        showFileName()
+        draft.fileNameTemplate = FileNamePreset.allCases[index].template
+        refresh()
     }
 
     /// Puts the token where the cursor is, or at the end.
@@ -231,21 +384,25 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         } else {
             template.stringValue += sender.title
         }
-        saveTemplate()
+        takeTemplate()
     }
 
-    private func saveTemplate() {
-        store.setFileNameTemplate(template.stringValue)
+    /// A blank template means the default.
+    private func takeTemplate() {
+        let text = template.stringValue
+        let isBlank = text.trimmingCharacters(in: .whitespaces).isEmpty
+        draft.fileNameTemplate = isBlank ? FileNaming.defaultTemplate : text
         showFileName()
+        showPending()
     }
 
     public func controlTextDidChange(_ notification: Notification) {
-        saveTemplate()
+        takeTemplate()
     }
 
     // A field left blank shows the default that is actually in use.
     public func controlTextDidEndEditing(_ notification: Notification) {
-        template.stringValue = store.fileNameTemplate
+        template.stringValue = draft.fileNameTemplate
     }
 
     private func showProblem(_ text: String) {
@@ -260,28 +417,65 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        panel.directoryURL = try? store.saveDirectory()
+        panel.directoryURL = draft.saveDirectory ?? (try? store.saveDirectory())
         panel.prompt = "この場所に保存"
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
-            self?.store.setSaveDirectory(url)
+            self?.draft.saveDirectory = URL(fileURLWithPath: url.path, isDirectory: true)
             self?.refresh()
         }
     }
 
     @objc private func resetAll() {
         stopRecording()
-        store.reset()
-        apply()
+        window?.makeFirstResponder(nil)
+        draft = SettingsDraft()
+        refresh()
     }
 
     private func stopRecording() {
         recorders.values.forEach { $0.stopRecording() }
     }
 
+    /// Asks what to do with unsaved changes. False means stay where we are.
+    public func resolveUnsavedChanges() -> Bool {
+        stopRecording()
+        guard hasUnsavedChanges else { return true }
+        switch askAboutUnsavedChanges() {
+        case .save:
+            return save()
+        case .discard:
+            window?.makeFirstResponder(nil)
+            draft = store.draft
+            refresh()
+            return true
+        case .cancel:
+            return false
+        }
+    }
+
+    private static func runUnsavedAlert() -> UnsavedChoice {
+        let alert = NSAlert()
+        alert.messageText = "設定の変更を保存しますか?"
+        alert.informativeText = "保存しないと、変更した内容は失われます。"
+        alert.addButton(withTitle: "保存")
+        alert.addButton(withTitle: "キャンセル")
+        alert.addButton(withTitle: "保存しない")
+        NSApp.activate(ignoringOtherApps: true)
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .save
+        case .alertThirdButtonReturn: return .discard
+        default: return .cancel
+        }
+    }
+
     // Leaving the window must bring the global shortcuts back.
     public func windowDidResignKey(_ notification: Notification) {
         stopRecording()
+    }
+
+    public func windowShouldClose(_ sender: NSWindow) -> Bool {
+        resolveUnsavedChanges()
     }
 
     public func windowWillClose(_ notification: Notification) {

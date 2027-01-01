@@ -1,6 +1,36 @@
 import Foundation
 
-/// The choices made in the settings window, kept in user defaults.
+/// Everything the settings window can change, edited as a copy and written back
+/// only when the user saves.
+public struct SettingsDraft: Equatable {
+    /// A capture without an entry has no shortcut.
+    public var shortcuts: [CaptureMode: Shortcut]
+    public var saveDirectory: URL?
+    public var fileNameTemplate: String
+    public var opensEditorAfterCapture: Bool
+    public var thumbnailTimeout: ThumbnailTimeout
+    public var savesDismissedThumbnails: Bool
+
+    /// The settings of a fresh install.
+    public init() {
+        shortcuts = [:]
+        for mode in CaptureMode.allCases {
+            shortcuts[mode] = mode.defaultShortcut
+        }
+        saveDirectory = nil
+        fileNameTemplate = FileNaming.defaultTemplate
+        opensEditorAfterCapture = false
+        thumbnailTimeout = .thirtySeconds
+        savesDismissedThumbnails = true
+    }
+
+    /// The other capture already using this key press.
+    public func conflict(with shortcut: Shortcut, for mode: CaptureMode) -> CaptureMode? {
+        CaptureMode.allCases.first { $0 != mode && shortcuts[$0]?.matches(shortcut) == true }
+    }
+}
+
+/// The saved settings, kept in user defaults.
 public struct SettingsStore {
     private let defaults: UserDefaults
     private static let saveDirectoryKey = "saveDirectory"
@@ -47,7 +77,7 @@ public struct SettingsStore {
 
     /// The other capture already using this key press.
     public func conflict(with shortcut: Shortcut, for mode: CaptureMode) -> CaptureMode? {
-        CaptureMode.allCases.first { $0 != mode && self.shortcut(for: $0)?.matches(shortcut) == true }
+        draft.conflict(with: shortcut, for: mode)
     }
 
     /// The folder the user picked, or nil for the Desktop.
@@ -111,6 +141,40 @@ public struct SettingsStore {
 
     public func setSavesDismissedThumbnails(_ saves: Bool) {
         defaults.set(saves, forKey: Self.savesDismissedKey)
+    }
+
+    public var draft: SettingsDraft {
+        var draft = SettingsDraft()
+        draft.shortcuts = shortcuts
+        draft.saveDirectory = customSaveDirectory
+        draft.fileNameTemplate = fileNameTemplate
+        draft.opensEditorAfterCapture = opensEditorAfterCapture
+        draft.thumbnailTimeout = thumbnailTimeout
+        draft.savesDismissedThumbnails = savesDismissedThumbnails
+        return draft
+    }
+
+    /// Writes only what differs, so an untouched setting keeps following the default.
+    public func save(_ draft: SettingsDraft) {
+        let old = self.draft
+        for mode in CaptureMode.allCases where draft.shortcuts[mode] != old.shortcuts[mode] {
+            setShortcut(draft.shortcuts[mode], for: mode)
+        }
+        if draft.saveDirectory?.path != old.saveDirectory?.path {
+            setSaveDirectory(draft.saveDirectory)
+        }
+        if draft.fileNameTemplate != old.fileNameTemplate {
+            setFileNameTemplate(draft.fileNameTemplate)
+        }
+        if draft.opensEditorAfterCapture != old.opensEditorAfterCapture {
+            setOpensEditorAfterCapture(draft.opensEditorAfterCapture)
+        }
+        if draft.thumbnailTimeout != old.thumbnailTimeout {
+            setThumbnailTimeout(draft.thumbnailTimeout)
+        }
+        if draft.savesDismissedThumbnails != old.savesDismissedThumbnails {
+            setSavesDismissedThumbnails(draft.savesDismissedThumbnails)
+        }
     }
 
     public func reset() {

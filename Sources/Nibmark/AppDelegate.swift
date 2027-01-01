@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard settingsWindow.resolveUnsavedChanges() else { return .terminateCancel }
         guard coordinator.hasUnsavedEdits else { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "コピーも保存もしていない注釈があります"
