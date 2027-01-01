@@ -57,6 +57,21 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertFalse(store.opensEditorAfterCapture)
     }
 
+    func testThumbnailDismissalControls() {
+        let store = SettingsStore(defaults: defaults)
+        let hotKeys = HotKeyCenter()
+        defer { hotKeys.unregisterAll() }
+        let controller = SettingsWindowController(store: store, hotKeys: hotKeys) { _ in }
+        XCTAssertEqual(controller.timeouts.titleOfSelectedItem, "30秒")
+        XCTAssertEqual(controller.saveDismissed.state, .on)
+
+        controller.timeouts.selectItem(at: 0)
+        controller.chooseTimeout()
+        XCTAssertEqual(store.thumbnailTimeout, .never)
+        controller.saveDismissed.performClick(nil)
+        XCTAssertFalse(store.savesDismissedThumbnails)
+    }
+
     func testFileNamePresetsAndTokens() {
         let store = SettingsStore(defaults: defaults)
         let hotKeys = HotKeyCenter()

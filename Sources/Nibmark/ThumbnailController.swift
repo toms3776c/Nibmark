@@ -11,6 +11,9 @@ final class ThumbnailController {
     private let margin: CGFloat = 16
     private let editors = EditorPresenter()
     private let settings = SettingsStore()
+    private let toasts = ToastController()
+    private var clock: Timer?
+    private let tick: TimeInterval = 0.5
 
     func present(_ capture: Capture, on screen: NSScreen) {
         if settings.opensEditorAfterCapture {
@@ -41,11 +44,51 @@ final class ThumbnailController {
             self?.close(panel)
         }
         panels.insert(panel, at: 0)
-        if panels.count > limit, let oldest = panels.last {
-            close(oldest)
-        }
+        makeRoom()
         layout()
         panel.orderFrontRegardless()
+        startClock()
+    }
+
+    /// Drops the oldest thumbnails beyond the limit. One that cannot be saved
+    /// stays, and the next oldest goes instead.
+    private func makeRoom() {
+        for panel in panels.dropFirst().reversed() where panels.count > limit {
+            dismiss(panel)
+        }
+    }
+
+    /// Removes a thumbnail the user did not act on.
+    private func dismiss(_ panel: ThumbnailPanel) {
+        do {
+            try CaptureExporter.keepBeforeDismissal(panel.capture, settings: settings)
+            close(panel)
+        } catch {
+            // No alert: it would take over from whatever the user is doing. The
+            // thumbnail stays until the user deals with it.
+            panel.staysOnScreen = true
+            toasts.show("自動保存できませんでした", detail: error.localizedDescription, on: panel.targetScreen, for: 6)
+        }
+    }
+
+    /// Runs only while there are thumbnails. It is in the default run loop mode,
+    /// so nothing disappears while a menu or an alert is open.
+    private func startClock() {
+        guard clock == nil else { return }
+        clock = Timer.scheduledTimer(withTimeInterval: tick, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.advanceClock() }
+        }
+    }
+
+    private func advanceClock() {
+        let timeout = settings.thumbnailTimeout
+        let mouse = NSEvent.mouseLocation
+        for panel in panels where !panel.staysOnScreen {
+            let isHeld = NSMouseInRect(mouse, panel.frame, false)
+            if panel.countdown.advance(by: tick, isHeld: isHeld, timeout: timeout) {
+                dismiss(panel)
+            }
+        }
     }
 
     private func layout() {
@@ -62,6 +105,10 @@ final class ThumbnailController {
     private func close(_ panel: ThumbnailPanel) {
         panel.orderOut(nil)
         panels.removeAll { $0 === panel }
+        if panels.isEmpty {
+            clock?.invalidate()
+            clock = nil
+        }
         layout()
     }
 
@@ -101,13 +148,18 @@ private final class FirstMouseButton: NSButton {
 }
 
 final class ThumbnailPanel: NSPanel {
+    let capture: Capture
     let targetScreen: NSScreen
+    var countdown = ThumbnailCountdown()
+    /// Set when automatic saving failed, so the capture is not lost.
+    var staysOnScreen = false
     var onCopy: (() -> Void)?
     var onSave: (() -> Void)?
     var onEdit: (() -> Void)?
     var onClose: (() -> Void)?
 
     init(capture: Capture, screen: NSScreen) {
+        self.capture = capture
         targetScreen = screen
         let size = NSSize(width: 240, height: 180)
         super.init(

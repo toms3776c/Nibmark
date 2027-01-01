@@ -1,8 +1,8 @@
 import AppKit
 import NibmarkCore
 
-/// The settings window: one shortcut per capture, what follows a capture, the
-/// folder to save into and how saved files are named.
+/// The settings window: one shortcut per capture, what follows a capture, when
+/// thumbnails go away, the folder to save into and how saved files are named.
 @MainActor
 public final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
     private let store: SettingsStore
@@ -13,6 +13,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     let message = NSTextField(wrappingLabelWithString: "")
     private let folder = NSTextField(labelWithString: "")
     let openEditor = NSButton(checkboxWithTitle: "撮影後すぐに編集画面を開く", target: nil, action: nil)
+    let timeouts = NSPopUpButton()
+    let saveDismissed = NSButton(checkboxWithTitle: "自動で消すときは保存先に保存する", target: nil, action: nil)
     let presets = NSPopUpButton()
     let template = NSTextField(string: "")
     let preview = NSTextField(labelWithString: "")
@@ -73,6 +75,14 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         openEditor.target = self
         openEditor.action = #selector(toggleOpenEditor)
 
+        timeouts.addItems(withTitles: ThumbnailTimeout.allCases.map(\.title))
+        timeouts.target = self
+        timeouts.action = #selector(chooseTimeout)
+        let timeoutRow = NSStackView(views: [NSTextField(labelWithString: "サムネイルを消すまで"), timeouts])
+
+        saveDismissed.target = self
+        saveDismissed.action = #selector(toggleSaveDismissed)
+
         folder.lineBreakMode = .byTruncatingMiddle
         folder.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let choose = NSButton(title: "変更…", target: self, action: #selector(chooseFolder))
@@ -101,7 +111,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         let reset = NSButton(title: "初期設定に戻す", target: self, action: #selector(resetAll))
         message.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
 
-        let stack = NSStackView(views: [grid, message, openEditor, folderRow, presetRow, template, tokenRow, preview, reset])
+        let stack = NSStackView(views: [grid, message, openEditor, timeoutRow, saveDismissed, folderRow, presetRow, template, tokenRow, preview, reset])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 16
@@ -163,6 +173,10 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         folder.toolTip = store.customSaveDirectory?.path
         template.stringValue = store.fileNameTemplate
         openEditor.state = store.opensEditorAfterCapture ? .on : .off
+        if let index = ThumbnailTimeout.allCases.firstIndex(of: store.thumbnailTimeout) {
+            timeouts.selectItem(at: index)
+        }
+        saveDismissed.state = store.savesDismissedThumbnails ? .on : .off
         showFileName()
     }
 
@@ -180,6 +194,18 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     @objc private func toggleOpenEditor() {
         stopRecording()
         store.setOpensEditorAfterCapture(openEditor.state == .on)
+    }
+
+    @objc func chooseTimeout() {
+        stopRecording()
+        let index = timeouts.indexOfSelectedItem
+        guard ThumbnailTimeout.allCases.indices.contains(index) else { return }
+        store.setThumbnailTimeout(ThumbnailTimeout.allCases[index])
+    }
+
+    @objc private func toggleSaveDismissed() {
+        stopRecording()
+        store.setSavesDismissedThumbnails(saveDismissed.state == .on)
     }
 
     @objc func choosePreset() {
