@@ -5,6 +5,7 @@ import Foundation
 public enum ThumbnailTimeout: Int, CaseIterable, Sendable {
     case never = 0
     case tenSeconds = 10
+    case fifteenSeconds = 15
     case thirtySeconds = 30
     case oneMinute = 60
 
@@ -12,6 +13,7 @@ public enum ThumbnailTimeout: Int, CaseIterable, Sendable {
         switch self {
         case .never: return "消さない"
         case .tenSeconds: return "10秒"
+        case .fifteenSeconds: return "15秒"
         case .thirtySeconds: return "30秒"
         case .oneMinute: return "1分"
         }
