@@ -140,6 +140,53 @@ final class EditorCanvasTests: XCTestCase {
         XCTAssertTrue(canvas.history.annotations.isEmpty)
     }
 
+    func testNumbersCountUpAndHighlighterKeepsItsOwnColor() throws {
+        let editor = EditorWindowController(capture: makeCapture(), screen: nil)
+        let canvas = editor.canvas
+        let frame = canvas.imageFrame
+        func inImage(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: frame.minX + x, y: frame.minY + y) }
+        func numbers() -> [Int] {
+            canvas.history.annotations.compactMap {
+                if case let .number(value, _) = $0.shape { return value }
+                return nil
+            }
+        }
+
+        canvas.tool = .number
+        try drag(canvas, from: inImage(50, 50), to: inImage(50, 50))
+        try drag(canvas, from: inImage(150, 50), to: inImage(150, 50))
+        XCTAssertEqual(numbers(), [1, 2])
+        canvas.tool = .select
+        try drag(canvas, from: inImage(50, 50), to: inImage(50, 50))
+        canvas.deleteSelection()
+        canvas.tool = .number
+        try drag(canvas, from: inImage(250, 50), to: inImage(250, 50))
+        XCTAssertEqual(numbers(), [2, 1])
+
+        canvas.tool = .highlighter
+        XCTAssertEqual(canvas.color, .yellow)
+        try drag(canvas, from: inImage(20, 150), to: inImage(200, 170))
+        XCTAssertEqual(canvas.history.annotations.last?.color, .yellow)
+        guard case .highlight = canvas.history.annotations.last?.shape else { return XCTFail("not a highlight") }
+        canvas.applyColor(.green)
+        canvas.tool = .arrow
+        XCTAssertEqual(canvas.color, .red)
+        canvas.tool = .highlighter
+        XCTAssertEqual(canvas.color, .green)
+    }
+
+    func testToolbarFitsTheSmallestWindow() throws {
+        let editor = EditorWindowController(capture: makeCapture(), screen: nil)
+        let window = try XCTUnwrap(editor.window)
+        let bar = try XCTUnwrap(window.contentView?.subviews.compactMap { $0 as? NSStackView }.first)
+        // The status text shrinks, so it does not count.
+        let controls = bar.arrangedSubviews.filter { !($0 is NSTextField) }
+        let width = controls.map(\.intrinsicContentSize.width).reduce(0, +)
+            + bar.spacing * CGFloat(bar.arrangedSubviews.count - 1)
+            + bar.edgeInsets.left + bar.edgeInsets.right
+        XCTAssertLessThanOrEqual(width, window.contentMinSize.width)
+    }
+
     func testMenuHasTheEditorShortcuts() {
         let menu = EditorMenu.make()
         let keys = menu.items.flatMap { $0.submenu?.items ?? [] }.map(\.keyEquivalent)

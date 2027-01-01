@@ -2,7 +2,7 @@ import AppKit
 import NibmarkCore
 
 enum EditorTool: Int, CaseIterable {
-    case select, arrow, box, text, mosaic
+    case select, arrow, box, text, mosaic, number, highlighter
 
     var title: String {
         switch self {
@@ -11,6 +11,8 @@ enum EditorTool: Int, CaseIterable {
         case .box: return "枠 (R)"
         case .text: return "文字 (T)"
         case .mosaic: return "ぼかし (B)"
+        case .number: return "番号 (N)"
+        case .highlighter: return "蛍光ペン (H)"
         }
     }
 
@@ -21,6 +23,8 @@ enum EditorTool: Int, CaseIterable {
         case .box: return "r"
         case .text: return "t"
         case .mosaic: return "b"
+        case .number: return "n"
+        case .highlighter: return "h"
         }
     }
 }
@@ -31,13 +35,22 @@ enum EditorTool: Int, CaseIterable {
 final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation {
     let renderer: AnnotationRenderer
     private(set) var history = AnnotationHistory()
-    var color = AnnotationColor.red {
-        didSet { textField?.textColor = NSColor(cgColor: color.cgColor) }
+    /// The highlighter keeps its own color, which starts as yellow.
+    private var penColor = AnnotationColor.red
+    private var highlighterColor = AnnotationColor.yellow
+    /// The color the next annotation gets with the current tool.
+    var color: AnnotationColor {
+        get { tool == .highlighter ? highlighterColor : penColor }
+        set {
+            if tool == .highlighter { highlighterColor = newValue } else { penColor = newValue }
+            textField?.textColor = NSColor(cgColor: newValue.cgColor)
+        }
     }
     var tool = EditorTool.arrow {
         didSet {
             commitText()
             if tool != .select { selection = nil }
+            onColorPicked?(color)
             needsDisplay = true
             window?.invalidateCursorRects(for: self)
         }
@@ -120,7 +133,7 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
         switch tool {
         case .select: cursor = .arrow
         case .text: cursor = .iBeam
-        case .arrow, .box, .mosaic: cursor = .crosshair
+        case .arrow, .box, .mosaic, .number, .highlighter: cursor = .crosshair
         }
         addCursorRect(imageFrame, cursor: cursor)
     }
@@ -208,6 +221,11 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
         } else if tool == .text {
             // A click that finishes one label should not start the next.
             if !hadText { beginText(at: imagePoint(event)) }
+        } else if tool == .number {
+            // Shown at once; dragging adjusts where it lands.
+            dragStart = imagePoint(event)
+            draft = numberMarker(at: imagePoint(event))
+            needsDisplay = true
         } else {
             dragStart = imagePoint(event)
         }
@@ -240,10 +258,23 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
     private func select(_ index: Int?) {
         selection = index
         if let annotation = selectedAnnotation, annotation.isColored {
-            color = annotation.color
-            onColorPicked?(color)
+            remember(annotation.color, for: annotation)
+            onColorPicked?(annotation.color)
         }
         needsDisplay = true
+    }
+
+    /// Makes `newColor` the one used next for annotations of this kind.
+    private func remember(_ newColor: AnnotationColor, for annotation: Annotation) {
+        if case .highlight = annotation.shape {
+            highlighterColor = newColor
+        } else {
+            penColor = newColor
+        }
+    }
+
+    private func numberMarker(at point: CGPoint) -> Annotation {
+        Annotation(shape: .number(history.nextNumber, center: point), color: color)
     }
 
     private func updateDrag(to point: CGPoint) {
@@ -283,7 +314,9 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
     override func mouseDragged(with event: NSEvent) {
         if drag != nil { return updateDrag(to: imagePoint(event)) }
         guard let start = dragStart else { return }
-        draft = annotation(from: start, to: imagePoint(event))
+        draft = tool == .number
+            ? numberMarker(at: imagePoint(event))
+            : annotation(from: start, to: imagePoint(event))
         needsDisplay = true
     }
 
@@ -296,8 +329,9 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
         dragStart = nil
         draft = nil
         let end = imagePoint(event)
-        // A plain click draws nothing.
-        if hypot(end.x - start.x, end.y - start.y) * pointsPerPixel >= 4,
+        if tool == .number {
+            add(numberMarker(at: end))
+        } else if hypot(end.x - start.x, end.y - start.y) * pointsPerPixel >= 4, // A plain click draws nothing.
            let annotation = annotation(from: start, to: end) {
             add(annotation)
         }
@@ -310,7 +344,8 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
         case .arrow: return Annotation(shape: .arrow(from: start, to: end), color: color)
         case .box: return Annotation(shape: .box(rect), color: color)
         case .mosaic: return Annotation(shape: .mosaic(rect), color: color)
-        case .select, .text: return nil
+        case .highlighter: return Annotation(shape: .highlight(rect), color: color)
+        case .select, .text, .number: return nil
         }
     }
 
@@ -324,10 +359,11 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
 
     /// Sets the color for new annotations and for the selected one.
     func applyColor(_ newColor: AnnotationColor) {
-        color = newColor
         guard textField == nil, let selection, var annotation = selectedAnnotation, annotation.isColored else {
+            color = newColor
             return
         }
+        remember(newColor, for: annotation)
         annotation.color = newColor
         history.replace(at: selection, with: annotation)
         onChange?()
@@ -392,6 +428,8 @@ final class EditorCanvasView: NSView, NSTextFieldDelegate, NSMenuItemValidation 
         let string = (field.currentEditor()?.string ?? field.stringValue)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let index = editingIndex
+        // The tool may already have changed, so not `color`.
+        let color = penColor
         removeTextField()
         if let index {
             guard case let .text(_, topLeft) = history.annotations[index].shape else { return }

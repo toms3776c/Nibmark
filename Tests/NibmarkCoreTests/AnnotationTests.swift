@@ -73,6 +73,59 @@ final class AnnotationRendererTests: XCTestCase {
     }
 }
 
+final class MarkerRendererTests: XCTestCase {
+    private func solid(_ gray: CGFloat) -> AnnotationRenderer {
+        let context = CGContext(
+            data: nil, width: 100, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        context.setFillColor(red: gray, green: gray, blue: gray, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+        return AnnotationRenderer(capture: Capture(image: context.makeImage()!, scale: 1))
+    }
+
+    private let highlight = Annotation(
+        shape: .highlight(CGRect(x: 10, y: 60, width: 80, height: 20)), color: .yellow
+    )
+
+    func testHighlightTintsLightBackgrounds() throws {
+        let image = try XCTUnwrap(solid(1).render([highlight])).image
+        XCTAssertGreaterThan(pixel(image, 50, 70).0, 240)
+        XCTAssertLessThan(pixel(image, 50, 70).2, 160)
+        XCTAssertGreaterThan(pixel(image, 50, 30).2, 240)
+    }
+
+    func testHighlightShowsOnDarkBackgrounds() throws {
+        let image = try XCTUnwrap(solid(0.1).render([highlight])).image
+        XCTAssertGreaterThan(pixel(image, 50, 70).0, 80)
+        XCTAssertLessThan(pixel(image, 50, 70).0, 160)
+        XCTAssertLessThan(pixel(image, 50, 30).0, 40)
+    }
+
+    func testNumberIsAFilledCircle() throws {
+        let image = try XCTUnwrap(solid(1).render([
+            Annotation(shape: .number(1, center: CGPoint(x: 50, y: 50)), color: .blue),
+        ])).image
+        // Inside the circle, left of the digit.
+        XCTAssertGreaterThan(pixel(image, 38, 50).2, 200)
+        XCTAssertLessThan(pixel(image, 38, 50).0, 50)
+        // The digit is white.
+        XCTAssertTrue((42...58).contains { pixel(image, $0, 50).0 > 200 })
+        XCTAssertGreaterThan(pixel(image, 75, 50).0, 240)
+    }
+
+    func testNextNumberFillsGaps() {
+        var history = AnnotationHistory()
+        XCTAssertEqual(history.nextNumber, 1)
+        history.add(Annotation(shape: .number(1, center: .zero), color: .red))
+        history.add(Annotation(shape: .number(2, center: .zero), color: .red))
+        XCTAssertEqual(history.nextNumber, 3)
+        history.remove(at: 0)
+        XCTAssertEqual(history.nextNumber, 1)
+    }
+}
+
 final class AnnotationHistoryTests: XCTestCase {
     func testUndoAndRedo() {
         let first = Annotation(shape: .box(.zero), color: .red)
