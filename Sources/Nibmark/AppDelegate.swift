@@ -5,12 +5,18 @@ import NibmarkSettings
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let coordinator = CaptureCoordinator()
+    private let history = HistoryStore()
+    private lazy var coordinator = CaptureCoordinator(history: history)
+    private lazy var historyWindow = HistoryWindowController(history: history) { [weak self] capture in
+        self?.coordinator.editFromHistory(capture)
+    }
     private let hotKeys = HotKeyCenter()
     private let settings = SettingsStore()
     private var statusItem: NSStatusItem?
     private lazy var settingsWindow = SettingsWindowController(store: settings, hotKeys: hotKeys) { [weak self] failed in
-        self?.updateMenu(unavailable: failed)
+        guard let self else { return }
+        self.updateMenu(unavailable: failed)
+        self.history.prune(limit: self.settings.historyLimit)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -20,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setUpStatusItem()
         updateMenu(unavailable: hotKeys.register(settings.shortcuts))
         NSApp.mainMenu = EditorMenu.make()
+        history.prune(limit: settings.historyLimit)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -32,6 +39,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "終了する")
         NSApp.activate(ignoringOtherApps: true)
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        history.flush()
     }
 
     private func setUpStatusItem() {
@@ -56,11 +67,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(menuItem)
         }
         menu.addItem(.separator())
+        let historyItem = NSMenuItem(title: "撮影履歴…", action: #selector(openHistory), keyEquivalent: "")
+        historyItem.target = self
+        menu.addItem(historyItem)
         let settingsItem = NSMenuItem(title: "設定…", action: #selector(openSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
         menu.addItem(NSMenuItem(title: "Nibmark を終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem?.menu = menu
+    }
+
+    @objc private func openHistory() {
+        historyWindow.show()
     }
 
     @objc private func openSettings() {

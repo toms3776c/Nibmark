@@ -15,13 +15,22 @@ private struct ScreenWindow {
 /// Runs one capture from shortcut to thumbnail or editor.
 @MainActor
 final class CaptureCoordinator {
-    private let thumbnails = ThumbnailController()
+    private let thumbnails: ThumbnailController
     private let toasts = ToastController()
     private var overlays: [OverlayPanel] = []
     private var isBusy = false
     private var didRequestAccess = false
 
+    init(history: HistoryStore) {
+        thumbnails = ThumbnailController(history: history)
+    }
+
     var hasUnsavedEdits: Bool { thumbnails.hasUnsavedEdits }
+
+    func editFromHistory(_ capture: Capture) {
+        guard let screen = NSScreen.underMouse else { return }
+        thumbnails.editFromHistory(capture, on: screen)
+    }
 
     func start(_ mode: CaptureMode) {
         guard !isBusy, ensureAccess() else { return }

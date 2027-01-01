@@ -12,10 +12,16 @@ final class ThumbnailController {
     private let editors = EditorPresenter()
     private let settings = SettingsStore()
     private let toasts = ToastController()
+    private let history: HistoryStore
     private var clock: Timer?
     private let tick: TimeInterval = 0.5
 
+    init(history: HistoryStore) {
+        self.history = history
+    }
+
     func present(_ capture: Capture, on screen: NSScreen) {
+        history.record(capture, limit: settings.historyLimit)
         if settings.opensEditorAfterCapture {
             edit(capture, on: screen)
         } else {
@@ -133,10 +139,26 @@ final class ThumbnailController {
     /// The thumbnail is shown if the editor is closed without the image having
     /// been copied or saved, so that the capture is not lost.
     private func edit(_ capture: Capture, on screen: NSScreen) {
-        editors.open(capture, on: screen) { [weak self] exported in
+        openEditor(capture, on: screen) { [weak self] exported in
             guard !exported else { return }
             self?.show(capture, on: screen)
         }
+    }
+
+    /// Edits an image from the history. It stays there, so closing the editor
+    /// leaves nothing behind.
+    func editFromHistory(_ capture: Capture, on screen: NSScreen) {
+        openEditor(capture, on: screen) { _ in }
+    }
+
+    private func openEditor(_ capture: Capture, on screen: NSScreen, onClose: @escaping (Bool) -> Void) {
+        // One entry for each editor, updated as it copies or saves again.
+        let edited = UUID()
+        let history = history
+        let settings = settings
+        editors.open(capture, on: screen, onExport: { result in
+            history.record(result, id: edited, isEdited: true, limit: settings.historyLimit)
+        }, onClose: onClose)
     }
 
     var hasUnsavedEdits: Bool { editors.hasUnsavedEdits }

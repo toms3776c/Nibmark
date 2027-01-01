@@ -10,6 +10,7 @@ public struct SettingsDraft: Equatable {
     public var opensEditorAfterCapture: Bool
     public var thumbnailTimeout: ThumbnailTimeout
     public var savesDismissedThumbnails: Bool
+    public var historyLimit: HistoryLimit
     /// Kept by the system rather than `SettingsStore`, which leaves it alone.
     public var launchesAtLogin: Bool
 
@@ -24,6 +25,7 @@ public struct SettingsDraft: Equatable {
         opensEditorAfterCapture = false
         thumbnailTimeout = .thirtySeconds
         savesDismissedThumbnails = true
+        historyLimit = .fifty
         launchesAtLogin = false
     }
 
@@ -42,6 +44,7 @@ public struct SettingsStore {
 
     private static let thumbnailTimeoutKey = "thumbnailTimeout"
     private static let savesDismissedKey = "savesDismissedThumbnails"
+    private static let historyLimitKey = "historyLimit"
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -146,6 +149,15 @@ public struct SettingsStore {
         defaults.set(saves, forKey: Self.savesDismissedKey)
     }
 
+    public var historyLimit: HistoryLimit {
+        (defaults.object(forKey: Self.historyLimitKey) as? Int)
+            .flatMap(HistoryLimit.init) ?? .fifty
+    }
+
+    public func setHistoryLimit(_ limit: HistoryLimit) {
+        defaults.set(limit.rawValue, forKey: Self.historyLimitKey)
+    }
+
     public var draft: SettingsDraft {
         var draft = SettingsDraft()
         draft.shortcuts = shortcuts
@@ -154,6 +166,7 @@ public struct SettingsStore {
         draft.opensEditorAfterCapture = opensEditorAfterCapture
         draft.thumbnailTimeout = thumbnailTimeout
         draft.savesDismissedThumbnails = savesDismissedThumbnails
+        draft.historyLimit = historyLimit
         return draft
     }
 
@@ -178,6 +191,9 @@ public struct SettingsStore {
         if draft.savesDismissedThumbnails != old.savesDismissedThumbnails {
             setSavesDismissedThumbnails(draft.savesDismissedThumbnails)
         }
+        if draft.historyLimit != old.historyLimit {
+            setHistoryLimit(draft.historyLimit)
+        }
     }
 
     public func reset() {
@@ -187,5 +203,6 @@ public struct SettingsStore {
         defaults.removeObject(forKey: Self.opensEditorKey)
         defaults.removeObject(forKey: Self.thumbnailTimeoutKey)
         defaults.removeObject(forKey: Self.savesDismissedKey)
+        defaults.removeObject(forKey: Self.historyLimitKey)
     }
 }

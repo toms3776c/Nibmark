@@ -10,9 +10,16 @@ public final class EditorPresenter {
 
     public var hasUnsavedEdits: Bool { editors.contains { $0.hasUnsavedEdits } }
 
-    /// `onClose` receives whether the image was copied or saved.
-    public func open(_ capture: Capture, on screen: NSScreen, onClose: @escaping (Bool) -> Void) {
+    /// `onExport` receives the annotated image each time it is copied or saved,
+    /// and `onClose` whether that ever happened.
+    public func open(
+        _ capture: Capture,
+        on screen: NSScreen,
+        onExport: @escaping (Capture) -> Void,
+        onClose: @escaping (Bool) -> Void
+    ) {
         let editor = EditorWindowController(capture: capture, screen: screen)
+        editor.onExport = onExport
         editor.onClose = { [weak self, weak editor] exported in
             self?.editors.removeAll { $0 === editor }
             onClose(exported)
@@ -30,6 +37,7 @@ public final class EditorPresenter {
 /// One annotation editor window.
 final class EditorWindowController: NSWindowController, NSWindowDelegate {
     var onClose: ((Bool) -> Void)?
+    var onExport: ((Capture) -> Void)?
 
     let canvas: EditorCanvasView
     private let tools: NSSegmentedControl
@@ -167,20 +175,25 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
 
     @objc private func copyImage() {
         guard let capture = renderedCapture(), CaptureExporter.copy(capture) else { return NSSound.beep() }
-        markExported("コピーしました")
+        markExported(capture, "コピーしました")
     }
 
     @objc private func saveImage() {
         do {
             guard let capture = renderedCapture() else { throw ExportError.encodingFailed }
             let url = try CaptureExporter.save(capture)
-            markExported("保存しました: \(url.lastPathComponent)")
+            markExported(capture, "保存しました: \(url.lastPathComponent)")
         } catch {
             NSAlert(error: error).runModal()
         }
     }
 
-    private func markExported(_ message: String) {
+    private func markExported(_ capture: Capture, _ message: String) {
+        // Without annotations it is the image that was opened, unless an
+        // annotated one went out before and no longer matches.
+        if !canvas.history.annotations.isEmpty || exported?.isEmpty == false {
+            onExport?(capture)
+        }
         exported = canvas.history.annotations
         status.stringValue = message
         window?.isDocumentEdited = false

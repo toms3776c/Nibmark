@@ -152,6 +152,23 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertFalse(store.savesDismissedThumbnails)
     }
 
+    func testHistoryLimitIsAppliedOnSave() {
+        let store = SettingsStore(defaults: defaults)
+        let hotKeys = HotKeyCenter()
+        defer { hotKeys.unregisterAll() }
+        let controller = makeController(store, hotKeys)
+        controller.showPage(.saving)
+        XCTAssertEqual(controller.historyLimits.titleOfSelectedItem, "50枚")
+
+        controller.historyLimits.selectItem(at: 0)
+        controller.chooseHistoryLimit()
+        XCTAssertEqual(store.historyLimit, .fifty, "not before saving")
+        controller.save()
+        XCTAssertEqual(store.historyLimit, .off)
+        store.reset()
+        XCTAssertEqual(store.historyLimit, .fifty)
+    }
+
     func testFileNamePresetsAndTokens() {
         let store = SettingsStore(defaults: defaults)
         let hotKeys = HotKeyCenter()

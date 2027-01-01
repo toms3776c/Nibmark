@@ -48,6 +48,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     let timeouts = NSPopUpButton()
     let saveDismissed = NSButton(checkboxWithTitle: "自動で消すときは保存先に保存する", target: nil, action: nil)
     let presets = NSPopUpButton()
+    let historyLimits = NSPopUpButton()
     let template = NSTextField(string: "")
     let preview = NSTextField(labelWithString: "")
     let launchAtLogin = NSButton(checkboxWithTitle: "ログイン時に起動する", target: nil, action: nil)
@@ -245,11 +246,23 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         preview.lineBreakMode = .byTruncatingMiddle
         preview.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let stack = pageStack([folderRow, presetRow, template, tokenRow, preview])
+        historyLimits.addItems(withTitles: HistoryLimit.allCases.map(\.title))
+        historyLimits.target = self
+        historyLimits.action = #selector(chooseHistoryLimit)
+        let historyRow = NSStackView(views: [NSTextField(labelWithString: "撮影履歴に残す枚数"), historyLimits])
+        let historyNote = NSTextField(wrappingLabelWithString: "30日を過ぎた画像は消えます。「残さない」にして保存すると、今ある履歴も消えます。")
+        historyNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        historyNote.textColor = .secondaryLabelColor
+        historyNote.widthAnchor.constraint(equalToConstant: 380).isActive = true
+        let separator = NSBox()
+        separator.boxType = .separator
+
+        let stack = pageStack([folderRow, presetRow, template, tokenRow, preview, separator, historyRow, historyNote])
         NSLayoutConstraint.activate([
             folderRow.widthAnchor.constraint(equalToConstant: 380),
             template.widthAnchor.constraint(equalToConstant: 380),
             preview.widthAnchor.constraint(equalToConstant: 380),
+            separator.widthAnchor.constraint(equalToConstant: 380),
         ])
         return stack
     }
@@ -375,6 +388,9 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             timeouts.selectItem(at: index)
         }
         saveDismissed.state = draft.savesDismissedThumbnails ? .on : .off
+        if let index = HistoryLimit.allCases.firstIndex(of: draft.historyLimit) {
+            historyLimits.selectItem(at: index)
+        }
         launchAtLogin.state = draft.launchesAtLogin ? .on : .off
         approvalNote.isHidden = loginState != .needsApproval
         showFileName()
@@ -415,6 +431,14 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         let index = timeouts.indexOfSelectedItem
         guard ThumbnailTimeout.allCases.indices.contains(index) else { return }
         draft.thumbnailTimeout = ThumbnailTimeout.allCases[index]
+        showPending()
+    }
+
+    @objc func chooseHistoryLimit() {
+        stopRecording()
+        let index = historyLimits.indexOfSelectedItem
+        guard HistoryLimit.allCases.indices.contains(index) else { return }
+        draft.historyLimit = HistoryLimit.allCases[index]
         showPending()
     }
 
