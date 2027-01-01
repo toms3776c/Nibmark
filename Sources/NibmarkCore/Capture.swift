@@ -2,7 +2,7 @@ import AppKit
 
 /// A captured image, the number of pixels per point it was taken at, and when
 /// and from which app it was taken.
-public struct Capture {
+public struct Capture: Sendable {
     public let image: CGImage
     public let scale: CGFloat
 
