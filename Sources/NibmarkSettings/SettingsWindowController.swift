@@ -6,12 +6,14 @@ enum SettingsPage: Int, CaseIterable {
     case shortcuts
     case saving
     case afterCapture
+    case general
 
     var title: String {
         switch self {
         case .shortcuts: return "ショートカット"
         case .saving: return "保存"
         case .afterCapture: return "撮影後"
+        case .general: return "一般"
         }
     }
 }
@@ -29,6 +31,9 @@ enum UnsavedChoice {
 public final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
     private let store: SettingsStore
     private let hotKeys: HotKeyCenter
+    private let loginItem: LoginItem
+    /// The system's login item state when it was last read.
+    private var loginState: LoginItemState
     /// Called after registering, with the modes whose shortcut is not working.
     private let onChange: ([CaptureMode]) -> Void
     /// What the window shows, which may not be saved yet.
@@ -45,14 +50,25 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     let presets = NSPopUpButton()
     let template = NSTextField(string: "")
     let preview = NSTextField(labelWithString: "")
+    let launchAtLogin = NSButton(checkboxWithTitle: "ログイン時に起動する", target: nil, action: nil)
+    let approvalNote = NSStackView()
     /// Replaced by tests, which cannot answer an alert.
     var askAboutUnsavedChanges: @MainActor () -> UnsavedChoice = SettingsWindowController.runUnsavedAlert
 
-    public init(store: SettingsStore, hotKeys: HotKeyCenter, onChange: @escaping ([CaptureMode]) -> Void) {
+    public init(
+        store: SettingsStore,
+        hotKeys: HotKeyCenter,
+        loginItem: LoginItem? = nil,
+        onChange: @escaping ([CaptureMode]) -> Void
+    ) {
+        let loginItem = loginItem ?? SystemLoginItem()
         self.store = store
         self.hotKeys = hotKeys
+        self.loginItem = loginItem
         self.onChange = onChange
+        loginState = loginItem.state
         draft = store.draft
+        draft.launchesAtLogin = loginState != .off
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 300),
             styleMask: [.titled, .closable],
@@ -72,11 +88,19 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         fatalError("init(coder:) is not supported")
     }
 
-    var hasUnsavedChanges: Bool { draft != store.draft }
+    /// What is in effect now.
+    private var savedDraft: SettingsDraft {
+        var saved = store.draft
+        saved.launchesAtLogin = loginState != .off
+        return saved
+    }
+
+    var hasUnsavedChanges: Bool { draft != savedDraft }
 
     public func show() {
         if window?.isVisible != true {
-            draft = store.draft
+            loginState = loginItem.state
+            draft = savedDraft
             registerSaved()
         }
         NSApp.activate(ignoringOtherApps: true)
@@ -97,6 +121,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             .shortcuts: shortcutsPage(),
             .saving: savingPage(),
             .afterCapture: afterCapturePage(),
+            .general: generalPage(),
         ]
         // The pages lie on top of each other, so the window fits the largest
         // one and does not change size between them.
@@ -244,6 +269,22 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         return pageStack([openEditor, timeoutRow, saveDismissed])
     }
 
+    private func generalPage() -> NSView {
+        launchAtLogin.target = self
+        launchAtLogin.action = #selector(toggleLaunchAtLogin)
+
+        let note = NSTextField(wrappingLabelWithString: "システム設定でオフになっているため、自動では起動しません。")
+        note.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        note.textColor = .secondaryLabelColor
+        note.widthAnchor.constraint(equalToConstant: 380).isActive = true
+        let open = NSButton(title: "ログイン項目を開く…", target: self, action: #selector(openLoginItems))
+        approvalNote.orientation = .vertical
+        approvalNote.alignment = .leading
+        approvalNote.setViews([note, open], in: .leading)
+
+        return pageStack([launchAtLogin, approvalNote])
+    }
+
     func showPage(_ page: SettingsPage) {
         stopRecording()
         // A hidden field must not keep taking the typing.
@@ -280,10 +321,29 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         // End any typing, so a blank name shows the default it stands for.
         window?.makeFirstResponder(nil)
         store.save(draft)
-        draft = store.draft
+        let loginProblem = applyLaunchAtLogin()
+        draft = savedDraft
         let failed = registerSaved()
-        if !failed.isEmpty { NSSound.beep() }
-        return failed.isEmpty
+        if let loginProblem { showProblem(loginProblem) }
+        let succeeded = failed.isEmpty && loginProblem == nil
+        if !succeeded { NSSound.beep() }
+        return succeeded
+    }
+
+    /// Registers or removes the login item. Returns what went wrong, if anything.
+    private func applyLaunchAtLogin() -> String? {
+        let wanted = draft.launchesAtLogin
+        guard wanted != (loginState != .off) else { return nil }
+        var failure: Error?
+        do {
+            try loginItem.setEnabled(wanted)
+        } catch {
+            failure = error
+        }
+        loginState = loginItem.state
+        // Waiting for approval counts as done: the page says what to do.
+        guard let failure, wanted != (loginState != .off) else { return nil }
+        return "ログイン時の起動を変更できませんでした: \(failure.localizedDescription)"
     }
 
     /// Registers the saved shortcuts and shows where things stand.
@@ -315,6 +375,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             timeouts.selectItem(at: index)
         }
         saveDismissed.state = draft.savesDismissedThumbnails ? .on : .off
+        launchAtLogin.state = draft.launchesAtLogin ? .on : .off
+        approvalNote.isHidden = loginState != .needsApproval
         showFileName()
         showPending()
     }
@@ -360,6 +422,16 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         stopRecording()
         draft.savesDismissedThumbnails = saveDismissed.state == .on
         showPending()
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        stopRecording()
+        draft.launchesAtLogin = launchAtLogin.state == .on
+        showPending()
+    }
+
+    @objc private func openLoginItems() {
+        loginItem.openSystemSettings()
     }
 
     @objc func choosePreset() {
@@ -446,7 +518,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             return save()
         case .discard:
             window?.makeFirstResponder(nil)
-            draft = store.draft
+            draft = savedDraft
             refresh()
             return true
         case .cancel:
@@ -467,6 +539,16 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         case .alertThirdButtonReturn: return .discard
         default: return .cancel
         }
+    }
+
+    // The login item may have been changed in System Settings meanwhile.
+    public func windowDidBecomeKey(_ notification: Notification) {
+        let state = loginItem.state
+        guard state != loginState else { return }
+        let untouched = draft.launchesAtLogin == (loginState != .off)
+        loginState = state
+        if untouched { draft.launchesAtLogin = state != .off }
+        refresh()
     }
 
     // Leaving the window must bring the global shortcuts back.

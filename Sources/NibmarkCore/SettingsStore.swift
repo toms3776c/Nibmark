@@ -10,6 +10,8 @@ public struct SettingsDraft: Equatable {
     public var opensEditorAfterCapture: Bool
     public var thumbnailTimeout: ThumbnailTimeout
     public var savesDismissedThumbnails: Bool
+    /// Kept by the system rather than `SettingsStore`, which leaves it alone.
+    public var launchesAtLogin: Bool
 
     /// The settings of a fresh install.
     public init() {
@@ -22,6 +24,7 @@ public struct SettingsDraft: Equatable {
         opensEditorAfterCapture = false
         thumbnailTimeout = .thirtySeconds
         savesDismissedThumbnails = true
+        launchesAtLogin = false
     }
 
     /// The other capture already using this key press.
