@@ -26,6 +26,8 @@ final class HistoryStoreTests: XCTestCase {
     func testRecordedCaptureComesBack() throws {
         let original = try capture()
         store.record(original, limit: .fifty)
+        // Another instance, as after a restart. It cannot wait for this one's writing.
+        store.flush()
         let entry = try XCTUnwrap(HistoryStore(directory: directory).entries().first)
         XCTAssertEqual(entry.appName, "Safari")
         XCTAssertFalse(entry.isEdited)
