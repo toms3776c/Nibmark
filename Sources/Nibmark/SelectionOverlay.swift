@@ -65,7 +65,8 @@ class OverlayView: NSView {
 
 /// Drag to select an area of a frozen copy of the screen.
 final class AreaSelectionView: OverlayView {
-    var onSelect: ((Capture) -> Void)?
+    /// Receives the cropped image and the selection in this view's coordinates.
+    var onSelect: ((Capture, CGRect) -> Void)?
 
     private let capture: Capture
     private var start: CGPoint?
@@ -164,7 +165,7 @@ final class AreaSelectionView: OverlayView {
             imageSize: CGSize(width: capture.image.width, height: capture.image.height)
         )
         guard let image = capture.image.cropping(to: crop) else { return }
-        onSelect?(capture.replacingImage(image))
+        onSelect?(capture.replacingImage(image), selection)
     }
 }
 

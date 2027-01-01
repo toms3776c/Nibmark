@@ -27,6 +27,20 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(crop, CGRect(x: 0, y: 50, width: 50, height: 50))
     }
 
+    func testMostVisibleWindowIgnoresHiddenParts() {
+        let region = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let small = CGRect(x: 0, y: 0, width: 30, height: 30)
+        let large = CGRect(x: 0, y: 0, width: 100, height: 100)
+        // The window behind covers more of the region than the one in front.
+        XCTAssertEqual(Geometry.mostVisible(in: region, frames: [small, large]), 1)
+        // A window completely behind another never wins.
+        XCTAssertEqual(Geometry.mostVisible(in: region, frames: [large, large]), 0)
+        // Only 20 of the 100 points of width are left uncovered for the second.
+        let left = CGRect(x: 0, y: 0, width: 80, height: 100)
+        XCTAssertEqual(Geometry.mostVisible(in: region, frames: [left, large]), 0)
+        XCTAssertNil(Geometry.mostVisible(in: region, frames: [CGRect(x: 200, y: 0, width: 50, height: 50)]))
+    }
+
     func testAppKitRectOnPrimaryAndUpperScreens() {
         XCTAssertEqual(
             Geometry.appKitRect(fromCoreGraphics: CGRect(x: 0, y: 0, width: 10, height: 20), primaryHeight: 900),

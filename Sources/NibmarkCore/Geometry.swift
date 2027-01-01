@@ -49,6 +49,39 @@ public enum Geometry {
         return clipped.isNull ? .zero : clipped
     }
 
+    /// The window showing the largest part of `region`, as an index into
+    /// `frames`, which are ordered front to back. Parts hidden behind a window
+    /// further forward do not count. Nil when no window shows in the region.
+    public static func mostVisible(in region: CGRect, frames: [CGRect]) -> Int? {
+        var uncovered = [region]
+        var best: Int?
+        var bestArea: CGFloat = 0
+        for (index, frame) in frames.enumerated() {
+            var visible: CGFloat = 0
+            uncovered = uncovered.flatMap { piece -> [CGRect] in
+                let hidden = piece.intersection(frame)
+                guard !hidden.isNull, !hidden.isEmpty else { return [piece] }
+                visible += hidden.width * hidden.height
+                return remainder(of: piece, without: hidden)
+            }
+            if visible > bestArea {
+                best = index
+                bestArea = visible
+            }
+        }
+        return best
+    }
+
+    /// What is left of `rect` around `hole`, which lies inside it.
+    private static func remainder(of rect: CGRect, without hole: CGRect) -> [CGRect] {
+        [
+            CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: hole.minY - rect.minY),
+            CGRect(x: rect.minX, y: hole.maxY, width: rect.width, height: rect.maxY - hole.maxY),
+            CGRect(x: rect.minX, y: hole.minY, width: hole.minX - rect.minX, height: hole.height),
+            CGRect(x: hole.maxX, y: hole.minY, width: rect.maxX - hole.maxX, height: hole.height),
+        ].filter { $0.width > 0 && $0.height > 0 }
+    }
+
     /// Converts a global CoreGraphics rectangle to global AppKit coordinates.
     /// `primaryHeight` is the height of the screen that holds the menu bar.
     public static func appKitRect(fromCoreGraphics rect: CGRect, primaryHeight: CGFloat) -> CGRect {
