@@ -61,7 +61,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
         let size = capture.pointSize
         let content = NSSize(
-            width: min(max(size.width, 1000), visible.width * 0.9),
+            width: min(max(size.width, 1150), visible.width * 0.9),
             height: min(max(size.height, 320), visible.height * 0.85) + Self.toolbarHeight
         )
         let window = NSWindow(
@@ -72,7 +72,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
         )
         window.title = "Nibmark 注釈"
         window.isReleasedWhenClosed = false
-        window.contentMinSize = NSSize(width: 1000, height: 320)
+        window.contentMinSize = NSSize(width: 1150, height: 320)
         window.setFrameOrigin(NSPoint(
             x: visible.midX - window.frame.width / 2,
             y: visible.midY - window.frame.height / 2

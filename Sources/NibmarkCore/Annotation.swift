@@ -10,6 +10,10 @@ public struct Annotation: Equatable {
         /// `topLeft` is where the first line starts.
         case text(String, topLeft: CGPoint)
         case mosaic(CGRect)
+        /// A step number in a filled circle.
+        case number(Int, center: CGPoint)
+        /// A see-through marker over an area, such as a line of text.
+        case highlight(CGRect)
     }
 
     public var shape: Shape
@@ -62,6 +66,18 @@ public struct AnnotationHistory {
 
     public var canUndo: Bool { !past.isEmpty }
     public var canRedo: Bool { !future.isEmpty }
+
+    /// The smallest step number not on the image, so deleting a marker and
+    /// placing another fills the gap.
+    public var nextNumber: Int {
+        let used = Set(annotations.compactMap { annotation -> Int? in
+            if case let .number(value, _) = annotation.shape { return value }
+            return nil
+        })
+        var next = 1
+        while used.contains(next) { next += 1 }
+        return next
+    }
 
     public mutating func add(_ annotation: Annotation) {
         change { $0.append(annotation) }
