@@ -2,15 +2,25 @@ import AppKit
 import NibmarkCore
 import NibmarkEditor
 
-/// Floating previews in the lower-left corner with copy and save buttons.
+/// What follows a capture: a floating preview in the lower-left corner with
+/// copy and save buttons, or the editor if the user chose that.
 @MainActor
 final class ThumbnailController {
     private var panels: [ThumbnailPanel] = []
     private let limit = 4
     private let margin: CGFloat = 16
     private let editors = EditorPresenter()
+    private let settings = SettingsStore()
 
-    func show(_ capture: Capture, on screen: NSScreen) {
+    func present(_ capture: Capture, on screen: NSScreen) {
+        if settings.opensEditorAfterCapture {
+            edit(capture, on: screen)
+        } else {
+            show(capture, on: screen)
+        }
+    }
+
+    private func show(_ capture: Capture, on screen: NSScreen) {
         let panel = ThumbnailPanel(capture: capture, screen: screen)
         panel.onCopy = { [weak self, weak panel] in
             guard let panel else { return }
@@ -22,7 +32,9 @@ final class ThumbnailController {
         }
         panel.onEdit = { [weak self, weak panel] in
             guard let panel else { return }
-            self?.edit(capture, from: panel)
+            // The thumbnail makes way for the editor.
+            self?.close(panel)
+            self?.edit(capture, on: panel.targetScreen)
         }
         panel.onClose = { [weak self, weak panel] in
             guard let panel else { return }
@@ -71,11 +83,9 @@ final class ThumbnailController {
         }
     }
 
-    /// The thumbnail makes way for the editor, and comes back if the editor is
-    /// closed without the image having been copied or saved.
-    private func edit(_ capture: Capture, from panel: ThumbnailPanel) {
-        let screen = panel.targetScreen
-        close(panel)
+    /// The thumbnail is shown if the editor is closed without the image having
+    /// been copied or saved, so that the capture is not lost.
+    private func edit(_ capture: Capture, on screen: NSScreen) {
         editors.open(capture, on: screen) { [weak self] exported in
             guard !exported else { return }
             self?.show(capture, on: screen)

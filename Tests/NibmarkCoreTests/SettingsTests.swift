@@ -67,6 +67,14 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(store.fileNameTemplate, FileNaming.defaultTemplate)
     }
 
+    func testOpensEditorAfterCaptureIsOffUntilChosen() {
+        XCTAssertFalse(store.opensEditorAfterCapture)
+        store.setOpensEditorAfterCapture(true)
+        XCTAssertTrue(SettingsStore(defaults: defaults).opensEditorAfterCapture)
+        store.reset()
+        XCTAssertFalse(store.opensEditorAfterCapture)
+    }
+
     func testSaveDirectoryAndReset() throws {
         XCTAssertNil(store.customSaveDirectory)
         XCTAssertEqual(try store.saveDirectory().lastPathComponent, "Desktop")

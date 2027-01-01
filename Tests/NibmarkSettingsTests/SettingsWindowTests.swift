@@ -44,6 +44,19 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertNil(recorded[0])
     }
 
+    func testOpenEditorCheckbox() {
+        let store = SettingsStore(defaults: defaults)
+        let hotKeys = HotKeyCenter()
+        defer { hotKeys.unregisterAll() }
+        let controller = SettingsWindowController(store: store, hotKeys: hotKeys) { _ in }
+        XCTAssertEqual(controller.openEditor.state, .off)
+
+        controller.openEditor.performClick(nil)
+        XCTAssertTrue(store.opensEditorAfterCapture)
+        controller.openEditor.performClick(nil)
+        XCTAssertFalse(store.opensEditorAfterCapture)
+    }
+
     func testFileNamePresetsAndTokens() {
         let store = SettingsStore(defaults: defaults)
         let hotKeys = HotKeyCenter()
