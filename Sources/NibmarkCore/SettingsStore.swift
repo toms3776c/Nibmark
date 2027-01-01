@@ -5,6 +5,7 @@ public struct SettingsStore {
     private let defaults: UserDefaults
     private static let saveDirectoryKey = "saveDirectory"
     private static let fileNameTemplateKey = "fileNameTemplate"
+    private static let opensEditorKey = "opensEditorAfterCapture"
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -82,9 +83,19 @@ public struct SettingsStore {
         }
     }
 
+    /// Whether a capture goes straight to the editor instead of the thumbnail.
+    public var opensEditorAfterCapture: Bool {
+        defaults.bool(forKey: Self.opensEditorKey)
+    }
+
+    public func setOpensEditorAfterCapture(_ opens: Bool) {
+        defaults.set(opens, forKey: Self.opensEditorKey)
+    }
+
     public func reset() {
         CaptureMode.allCases.forEach { defaults.removeObject(forKey: Self.key($0)) }
         setSaveDirectory(nil)
         defaults.removeObject(forKey: Self.fileNameTemplateKey)
+        defaults.removeObject(forKey: Self.opensEditorKey)
     }
 }

@@ -12,7 +12,7 @@ private struct ScreenWindow {
     let owner: String?
 }
 
-/// Runs one capture from shortcut to thumbnail.
+/// Runs one capture from shortcut to thumbnail or editor.
 @MainActor
 final class CaptureCoordinator {
     private let thumbnails = ThumbnailController()
@@ -39,7 +39,7 @@ final class CaptureCoordinator {
                     try await startAreaSelection { [weak self] selected, region, screen in
                         var selected = selected
                         selected.appName = self?.appName(showingIn: region, of: windows)
-                        self?.thumbnails.show(selected, on: screen)
+                        self?.thumbnails.present(selected, on: screen)
                     }
                 case .text:
                     try await startAreaSelection { [weak self] selected, _, screen in
@@ -61,7 +61,7 @@ final class CaptureCoordinator {
         var capture = try await ScreenCapturer.capture(displayID: displayID, content: content)
         capture.appName = appName(showingIn: screen.frame, of: windows)
         finish()
-        thumbnails.show(capture, on: screen)
+        thumbnails.present(capture, on: screen)
     }
 
     /// `use` receives the selected region in global AppKit coordinates.
@@ -135,7 +135,7 @@ final class CaptureCoordinator {
                         var capture = try await ScreenCapturer.capture(window: window)
                         capture.appName = window.owningApplication?.applicationName
                         self.finish()
-                        self.thumbnails.show(capture, on: screen)
+                        self.thumbnails.present(capture, on: screen)
                     } catch {
                         self.finish()
                         self.show(error)

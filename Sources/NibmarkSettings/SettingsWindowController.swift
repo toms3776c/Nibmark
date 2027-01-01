@@ -1,8 +1,8 @@
 import AppKit
 import NibmarkCore
 
-/// The settings window: one shortcut per capture, the folder to save into and
-/// how saved files are named.
+/// The settings window: one shortcut per capture, what follows a capture, the
+/// folder to save into and how saved files are named.
 @MainActor
 public final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
     private let store: SettingsStore
@@ -12,6 +12,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     private var recorders: [CaptureMode: ShortcutRecorder] = [:]
     let message = NSTextField(wrappingLabelWithString: "")
     private let folder = NSTextField(labelWithString: "")
+    let openEditor = NSButton(checkboxWithTitle: "撮影後すぐに編集画面を開く", target: nil, action: nil)
     let presets = NSPopUpButton()
     let template = NSTextField(string: "")
     let preview = NSTextField(labelWithString: "")
@@ -69,6 +70,9 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         grid.column(at: 0).xPlacement = .trailing
         grid.columnSpacing = 12
 
+        openEditor.target = self
+        openEditor.action = #selector(toggleOpenEditor)
+
         folder.lineBreakMode = .byTruncatingMiddle
         folder.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let choose = NSButton(title: "変更…", target: self, action: #selector(chooseFolder))
@@ -97,7 +101,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         let reset = NSButton(title: "初期設定に戻す", target: self, action: #selector(resetAll))
         message.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
 
-        let stack = NSStackView(views: [grid, message, folderRow, presetRow, template, tokenRow, preview, reset])
+        let stack = NSStackView(views: [grid, message, openEditor, folderRow, presetRow, template, tokenRow, preview, reset])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 16
@@ -158,6 +162,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
             ?? "デスクトップ"
         folder.toolTip = store.customSaveDirectory?.path
         template.stringValue = store.fileNameTemplate
+        openEditor.state = store.opensEditorAfterCapture ? .on : .off
         showFileName()
     }
 
@@ -170,6 +175,11 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
         let onDuplicate = FileNaming.isFixedName(current) ? "上書きします" : "-2、-3 を付けます"
         preview.stringValue = "例: \(example).png(同じ名前があれば\(onDuplicate))"
         preview.toolTip = preview.stringValue
+    }
+
+    @objc private func toggleOpenEditor() {
+        stopRecording()
+        store.setOpensEditorAfterCapture(openEditor.state == .on)
     }
 
     @objc func choosePreset() {

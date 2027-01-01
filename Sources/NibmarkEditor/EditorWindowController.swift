@@ -21,6 +21,9 @@ public final class EditorPresenter {
         NSApp.activate(ignoringOtherApps: true)
         editor.showWindow(nil)
         editor.window?.makeKeyAndOrderFront(nil)
+        // Straight after a shortcut another app is still active, and macOS may
+        // not hand over activation. The window must not open behind it.
+        editor.window?.orderFrontRegardless()
     }
 }
 
