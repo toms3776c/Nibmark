@@ -1,5 +1,5 @@
 /// A key with its modifiers, as recorded in the settings window.
-public struct Shortcut: Codable, Sendable {
+public struct Shortcut: Codable, Equatable, Sendable {
     public struct Modifiers: OptionSet, Codable, Hashable, Sendable {
         public let rawValue: Int
         public init(rawValue: Int) { self.rawValue = rawValue }

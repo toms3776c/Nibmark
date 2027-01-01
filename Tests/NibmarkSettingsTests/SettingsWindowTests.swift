@@ -44,31 +44,51 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertNil(recorded[0])
     }
 
+    private func makeController(
+        _ store: SettingsStore,
+        _ hotKeys: HotKeyCenter
+    ) -> SettingsWindowController {
+        SettingsWindowController(store: store, hotKeys: hotKeys) { _ in }
+    }
+
     func testOpenEditorCheckbox() {
         let store = SettingsStore(defaults: defaults)
         let hotKeys = HotKeyCenter()
         defer { hotKeys.unregisterAll() }
-        let controller = SettingsWindowController(store: store, hotKeys: hotKeys) { _ in }
+        let controller = makeController(store, hotKeys)
+        controller.showPage(.afterCapture)
         XCTAssertEqual(controller.openEditor.state, .off)
+        XCTAssertFalse(controller.saveButton.isEnabled)
 
         controller.openEditor.performClick(nil)
+        XCTAssertFalse(store.opensEditorAfterCapture, "not before saving")
+        XCTAssertTrue(controller.saveButton.isEnabled)
+        controller.saveButton.performClick(nil)
         XCTAssertTrue(store.opensEditorAfterCapture)
+        XCTAssertFalse(controller.saveButton.isEnabled)
+
         controller.openEditor.performClick(nil)
-        XCTAssertFalse(store.opensEditorAfterCapture)
+        controller.openEditor.performClick(nil)
+        XCTAssertFalse(controller.saveButton.isEnabled, "back to what is saved")
     }
 
     func testThumbnailDismissalControls() {
         let store = SettingsStore(defaults: defaults)
         let hotKeys = HotKeyCenter()
         defer { hotKeys.unregisterAll() }
-        let controller = SettingsWindowController(store: store, hotKeys: hotKeys) { _ in }
+        let controller = makeController(store, hotKeys)
+        controller.showPage(.afterCapture)
         XCTAssertEqual(controller.timeouts.titleOfSelectedItem, "30秒")
         XCTAssertEqual(controller.saveDismissed.state, .on)
 
         controller.timeouts.selectItem(at: 0)
         controller.chooseTimeout()
-        XCTAssertEqual(store.thumbnailTimeout, .never)
         controller.saveDismissed.performClick(nil)
+        XCTAssertEqual(store.thumbnailTimeout, .thirtySeconds)
+        XCTAssertTrue(store.savesDismissedThumbnails)
+
+        controller.save()
+        XCTAssertEqual(store.thumbnailTimeout, .never)
         XCTAssertFalse(store.savesDismissedThumbnails)
     }
 
@@ -76,35 +96,76 @@ final class SettingsWindowTests: XCTestCase {
         let store = SettingsStore(defaults: defaults)
         let hotKeys = HotKeyCenter()
         defer { hotKeys.unregisterAll() }
-        let controller = SettingsWindowController(store: store, hotKeys: hotKeys) { _ in }
+        let controller = makeController(store, hotKeys)
+        controller.showPage(.saving)
         XCTAssertEqual(controller.presets.indexOfSelectedItem, 0)
 
         controller.presets.selectItem(at: 2)
         controller.choosePreset()
-        XCTAssertEqual(store.fileNameTemplate, "image")
+        XCTAssertEqual(controller.draft.fileNameTemplate, "image")
         XCTAssertEqual(controller.template.stringValue, "image")
         XCTAssertTrue(controller.preview.stringValue.contains("image.png"))
         XCTAssertTrue(controller.preview.stringValue.contains("上書き"))
 
         controller.insertToken(NSButton(title: FileNaming.dateToken, target: nil, action: nil))
-        XCTAssertEqual(store.fileNameTemplate, "image{日付}")
+        XCTAssertEqual(controller.draft.fileNameTemplate, "image{日付}")
         XCTAssertEqual(controller.presets.titleOfSelectedItem, "カスタム")
+        XCTAssertEqual(store.fileNameTemplate, FileNaming.defaultTemplate)
+
+        controller.save()
+        XCTAssertEqual(store.fileNameTemplate, "image{日付}")
     }
 
-    func testRejectedShortcutsAreNotStored() {
+    func testClosingWithUnsavedChanges() throws {
         let store = SettingsStore(defaults: defaults)
         let hotKeys = HotKeyCenter()
         defer { hotKeys.unregisterAll() }
-        let controller = SettingsWindowController(store: store, hotKeys: hotKeys) { _ in }
+        let controller = makeController(store, hotKeys)
+        let window = try XCTUnwrap(controller.window)
+        var choice = UnsavedChoice.cancel
+        var asked = 0
+        controller.askAboutUnsavedChanges = {
+            asked += 1
+            return choice
+        }
+        XCTAssertTrue(controller.windowShouldClose(window))
+        XCTAssertEqual(asked, 0)
+
+        controller.showPage(.afterCapture)
+        controller.openEditor.performClick(nil)
+        XCTAssertFalse(controller.windowShouldClose(window))
+        XCTAssertTrue(controller.hasUnsavedChanges)
+
+        choice = .discard
+        XCTAssertTrue(controller.windowShouldClose(window))
+        XCTAssertEqual(controller.openEditor.state, .off)
+        XCTAssertFalse(store.opensEditorAfterCapture)
+
+        controller.openEditor.performClick(nil)
+        choice = .save
+        XCTAssertTrue(controller.windowShouldClose(window))
+        XCTAssertTrue(store.opensEditorAfterCapture)
+        XCTAssertEqual(asked, 3)
+    }
+
+    func testShortcutsAreCheckedAndSavedLater() {
+        let store = SettingsStore(defaults: defaults)
+        let hotKeys = HotKeyCenter()
+        defer { hotKeys.unregisterAll() }
+        let controller = makeController(store, hotKeys)
 
         controller.change(.area, to: CaptureMode.window.defaultShortcut)
-        XCTAssertEqual(store.shortcut(for: .area)?.displayString, "⌃⇧4")
+        XCTAssertEqual(controller.draft.shortcuts[.area]?.displayString, "⌃⇧4")
         XCTAssertTrue(controller.message.stringValue.contains("ウィンドウを撮影"))
 
         controller.change(.area, to: Shortcut(keyCode: 0, modifiers: [], label: "A"))
-        XCTAssertEqual(store.shortcut(for: .area)?.displayString, "⌃⇧4")
+        XCTAssertEqual(controller.draft.shortcuts[.area]?.displayString, "⌃⇧4")
 
         controller.change(.area, to: Shortcut(keyCode: 0, modifiers: [.control, .option], label: "A"))
+        XCTAssertEqual(controller.draft.shortcuts[.area]?.displayString, "⌃⌥A")
+        XCTAssertEqual(store.shortcut(for: .area)?.displayString, "⌃⇧4")
+
+        controller.save()
         XCTAssertEqual(store.shortcut(for: .area)?.displayString, "⌃⌥A")
     }
 }
