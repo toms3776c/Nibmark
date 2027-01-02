@@ -1,0 +1,98 @@
+---
+import Base from '../layouts/Base.astro';
+
+const captures = [
+  ['全画面を撮影', '⌃⇧3', 'マウスのある画面をそのまま撮ります。'],
+  ['範囲を撮影', '⌃⇧4', 'ドラッグして選んだ範囲を撮ります。'],
+  ['ウィンドウを撮影', '⌃⇧5', 'クリックしたウィンドウを撮ります。'],
+  ['文字を読み取る', '⌃⇧6', '選んだ範囲の日本語と英語を、テキストとしてコピーします。'],
+];
+
+const features = [
+  ['すぐにコピーと保存', '撮影すると画面左下にサムネイルが出ます。ボタンひとつでコピーや保存ができます。'],
+  ['注釈', '矢印、枠、文字、ぼかし、番号、蛍光ペンを画像に書き込めます。置いたあとから動かせます。'],
+  ['撮影履歴', '閉じてしまった画像も、あとから開き直せます。残す枚数は設定で選べます。'],
+  ['ファイル名を自由に', '日時やアプリ名を組み合わせるか、固定の名前にできます。'],
+  ['ショートカットを変更', '撮影のキーは好きな組み合わせに変えられます。ログイン時の起動も選べます。'],
+  ['文字の読み取りは Mac の中で', '読み取りのために画像を外部へ送ることはありません。'],
+];
+---
+
+<Base title="Nibmark - macOS のスクリーンショットアプリ">
+  <header class="mx-auto max-w-4xl px-6 pt-20 pb-16 text-center">
+    <img src="/favicon.svg" alt="" width="80" height="80" class="mx-auto" />
+    <h1 class="mt-6 text-5xl font-bold tracking-tight">Nibmark</h1>
+    <p class="mt-4 text-lg text-neutral-600 dark:text-neutral-300">
+      撮って、書き込んで、すぐ渡す。<br />メニューバーに常駐する macOS のスクリーンショットアプリです。
+    </p>
+    <a
+      href="/download"
+      class="mt-8 inline-block rounded-full bg-ink px-8 py-3 font-semibold text-white hover:opacity-85 dark:bg-white dark:text-ink"
+    >
+      ダウンロード
+    </a>
+    <p class="mt-3 text-sm text-neutral-500">macOS 14 以降 / Apple シリコン搭載の Mac</p>
+  </header>
+
+  <main class="mx-auto max-w-4xl space-y-20 px-6 pb-24">
+    <section aria-labelledby="capture">
+      <h2 id="capture" class="text-2xl font-bold">4 つの撮り方</h2>
+      <dl class="mt-6 divide-y divide-neutral-200 dark:divide-neutral-800">
+        {
+          captures.map(([name, key, text]) => (
+            <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 py-4">
+              <dt class="w-44 font-semibold">{name}</dt>
+              <dd><kbd>{key}</kbd></dd>
+              <dd class="basis-full text-neutral-600 sm:basis-0 sm:grow dark:text-neutral-300">{text}</dd>
+            </div>
+          ))
+        }
+      </dl>
+    </section>
+
+    <section aria-labelledby="features">
+      <h2 id="features" class="text-2xl font-bold">できること</h2>
+      <ul class="mt-6 grid gap-4 sm:grid-cols-2">
+        {
+          features.map(([name, text]) => (
+            <li class="rounded-2xl border border-neutral-200 p-6 dark:border-neutral-800">
+              <h3 class="font-semibold">{name}</h3>
+              <p class="mt-2 text-neutral-600 dark:text-neutral-300">{text}</p>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section aria-labelledby="install">
+      <h2 id="install" class="text-2xl font-bold">インストール</h2>
+      <p class="mt-4 rounded-xl border-l-4 border-accent bg-neutral-50 p-4 dark:bg-neutral-900">
+        Nibmark は Apple の公証を受けていないため、初回の起動時に警告が出ます。
+        このページからダウンロードしたものであることを確かめて、次の手順で開いてください。
+      </p>
+      <ol class="mt-6 list-decimal space-y-3 pl-6">
+        <li>ダウンロードした zip を展開し、<code>Nibmark.app</code> を「アプリケーション」フォルダに移します。</li>
+        <li>一度開きます。警告が出たら、いったん閉じます。</li>
+        <li>「システム設定」の「プライバシーとセキュリティ」を下へスクロールし、「このまま開く」を押します。</li>
+        <li>確認の画面でもう一度「開く」を押します。</li>
+        <li>初めて撮影するときに「画面収録」の許可を求められます。許可したあと、アプリを再起動してください。</li>
+      </ol>
+      <p class="mt-4 text-sm text-neutral-500">
+        新しい版に入れ替えたときは、画面収録の許可をもう一度求められる場合があります。
+      </p>
+    </section>
+
+    <section aria-labelledby="notes">
+      <h2 id="notes" class="text-2xl font-bold">知っておいてほしいこと</h2>
+      <ul class="mt-4 list-disc space-y-2 pl-6">
+        <li>撮影履歴の画像は、暗号化せずに Mac の中へ保存します。パスワードなどが写った画像は履歴から削除してください。</li>
+        <li>ぼかしはモザイクです。絶対に読まれたくない情報は、撮影範囲から外してください。</li>
+        <li>固定のファイル名を選ぶと、同じ名前のファイルは上書きされます。</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="border-t border-neutral-200 py-8 text-center text-sm text-neutral-500 dark:border-neutral-800">
+    Nibmark
+  </footer>
+</Base>
