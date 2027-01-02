@@ -3,7 +3,9 @@ name: Build
 on:
   push:
     branches: [main, "claude/**"]
+    paths-ignore: ["site/**"]
   pull_request:
+    paths-ignore: ["site/**"]
 
 permissions:
   contents: read
